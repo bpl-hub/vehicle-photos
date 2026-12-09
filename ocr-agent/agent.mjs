@@ -5,10 +5,10 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { hostname } from 'node:os';
-import { readDocument, readPlate, shutdown } from './plate.mjs';
+import { readDocument, readParcel, readPlate, shutdown } from './plate.mjs';
 import { selfUpdate } from './update.mjs';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const cfgFile = new URL('./config.json', import.meta.url);
 const exampleFile = new URL('./config.example.json', import.meta.url);
 
@@ -114,6 +114,12 @@ while (!stopping) {
     announcedIdle = false;
     try {
       const img = Buffer.from(await (await api('GET', job.imageUrl)).arrayBuffer());
+      if (job.kind === 'parcel') {
+        const r = await readParcel(img);
+        await api('POST', `/api/ocr-agent/jobs/${job.id}/result`, { text: r.text, plate: null, confidence: r.confidence, parcelNo: r.parcelNo });
+        console.log(`[${now()}] ${job.publicId ?? job.id} (ใบปะหน้าพัสดุ): ${r.parcelNo ?? 'ไม่พบเลขพัสดุ'} · ${r.timings.totalMs} ms`);
+        continue;
+      }
       const r = job.kind === 'document' ? await readDocument(img) : await readPlate(img);
       const plate = r.plate && r.confidence >= MIN_CONFIDENCE ? r.plate : null;
       await api('POST', `/api/ocr-agent/jobs/${job.id}/result`, { text: r.text, plate, confidence: r.confidence, barCode: r.barCode ?? null });

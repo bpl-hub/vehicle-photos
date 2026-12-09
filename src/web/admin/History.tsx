@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../shared/api';
 import { formatBangkok, isValidTimeString } from '../../shared/time';
-import type { SetListResponse, SetRow } from '../../shared/types';
+import type { SavedFilter, SetListResponse, SetRow } from '../../shared/types';
 import { DateRangePicker, type DateRange } from './DateRangePicker';
 import { useMe } from './context';
-import { exportSetsToExcel } from './excel';
+import { exportSets } from './exports';
+import { EXPORT_FORMAT_LABELS, type ExportFormat, type ExportStatus } from '../../shared/exports';
 import { ocrSourceLabel } from './OcrPage';
 
 type Dir = 'first' | 'next' | 'prev' | 'last';
@@ -22,7 +23,8 @@ export function History() {
   const [status, setStatus] = useState('finalized');
   const [visibility, setVisibility] = useState('normal');
   /** Filters: capture profile ("รูปแบบการถ่าย") and the person who took the set. */
-  const [workflowId, setWorkflowId] = useState('');
+  /** Ticked capture profiles (OR); none ticked = every profile. */
+  const [workflowIds, setWorkflowIds] = useState<string[]>([]);
   const [operatorId, setOperatorId] = useState('');
   const [plateFilter, setPlateFilter] = useState('');
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
@@ -31,6 +33,14 @@ export function History() {
     api<{ profiles: { id: string; name: string }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
     api<{ operators: any[] }>('GET', '/api/admin/operators').then((r) => setOperators(r.operators), () => undefined);
   }, []);
+  /** Tick a new set of profiles; a chosen person outside them is cleared. */
+  function chooseProfiles(ids: string[]) {
+    setWorkflowIds(ids);
+    if (operatorId && ids.length) {
+      const op = operators.find((o) => o.id === operatorId);
+      if (op && !ids.includes(op.workflow_id)) setOperatorId('');
+    }
+  }
   const [pageSize, setPageSize] = useState(20);
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [data, setData] = useState<SetListResponse | null>(null);
@@ -45,7 +55,19 @@ export function History() {
   const [rereading, setRereading] = useState<string[] | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [details, setDetails] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<{ done: number; total: number; ctrl: AbortController } | null>(null);
+  const [exporting, setExporting] = useState<{ format: ExportFormat; done: number; total: number; ctrl: AbortController } | null>(null);
+  const [exportMenu, setExportMenu] = useState(false);
+  const [exportInfo, setExportInfo] = useState<ExportStatus | null>(me.export);
+  const [exportNote, setExportNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // Close the export menu on any click outside it.
+  useEffect(() => {
+    if (!exportMenu) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest?.('.menu-wrap')) setExportMenu(false);
+    };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [exportMenu]);
   const reqId = useRef(0);
 
   const timeError =
@@ -69,7 +91,7 @@ export function History() {
         params.set('endTime', endTime);
       }
       if (q.trim()) params.set('q', q.trim());
-      if (workflowId) params.set('workflowId', workflowId);
+      if (workflowIds.length) params.set('workflowIds', workflowIds.join(','));
       if (operatorId) params.set('operatorId', operatorId);
       if (plateFilter) params.set('plate', plateFilter);
       if (cursor) params.set('cursor', cursor);
@@ -86,7 +108,7 @@ export function History() {
         if (id === reqId.current) setLoading(false);
       }
     },
-    [pageSize, status, visibility, sort, range, startTime, endTime, q, timeError, workflowId, operatorId, plateFilter],
+    [pageSize, status, visibility, sort, range, startTime, endTime, q, timeError, workflowIds, operatorId, plateFilter],
   );
 
   // Any filter change restarts at the first page (debounced for typing).
@@ -102,7 +124,7 @@ export function History() {
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
 
   /** IDs of every set matching the current filter (paged through the API, at most 500). */
-  async function allIdsForFilter() {
+  async function allIdsForFilter(limit = 500) {
     const ids: string[] = [];
     let cursor: string | null = null;
     do {
@@ -114,26 +136,46 @@ export function History() {
         params.set('endTime', endTime);
       }
       if (q.trim()) params.set('q', q.trim());
-      if (workflowId) params.set('workflowId', workflowId);
+      if (workflowIds.length) params.set('workflowIds', workflowIds.join(','));
       if (operatorId) params.set('operatorId', operatorId);
       if (plateFilter) params.set('plate', plateFilter);
       if (cursor) params.set('cursor', cursor);
       const res: SetListResponse = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
       ids.push(...res.rows.map((r) => r.id));
       cursor = res.nextCursor;
-    } while (cursor && ids.length < 500);
-    return ids.slice(0, 500);
+    } while (cursor && ids.length < limit);
+    return ids.slice(0, limit);
   }
 
-  async function runExport() {
+  async function runExport(format: ExportFormat) {
+    setExportMenu(false);
+    setExportNote(null);
     const ctrl = new AbortController();
-    setExporting({ done: 0, total: 0, ctrl });
+    setExporting({ format, done: 0, total: 0, ctrl });
+    const names = Object.fromEntries(profiles.map((p) => [p.id, p.name]));
     try {
-      await exportSetsToExcel([...selected], (done, total) => setExporting({ done, total, ctrl }), ctrl.signal);
+      const r = await exportSets(format, [...selected], names, (done, total) => setExporting({ format, done, total, ctrl }), ctrl.signal);
+      setExportNote({ ok: r.skipped === 0, text: r.skipped ? `เสร็จแล้ว · ข้าม ${r.skipped} รูปที่ดึงไม่ได้ (บอกไว้ท้ายไฟล์ด้วย)` : 'ส่งออกเสร็จแล้ว' });
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') alert(`ส่งออกไม่สำเร็จ: ${(e as Error).message}`);
+      if ((e as Error).name !== 'AbortError') setExportNote({ ok: false, text: `ส่งออกไม่สำเร็จ: ${(e as Error).message}` });
     } finally {
       setExporting(null);
+      api<ExportStatus>('GET', '/api/admin/exports/status').then(setExportInfo, () => undefined);
+    }
+  }
+
+  /** Tick every set matching the filter, up to the largest export this member may make. */
+  async function selectAllForFilter() {
+    setExportMenu(false);
+    if (!exportInfo) return;
+    setCollecting(true);
+    try {
+      const max = Math.max(...exportInfo.formats.map((f) => exportInfo.maxSets[f]));
+      setSelected(new Set(await allIdsForFilter(max)));
+    } catch (e) {
+      alert((e as Error).message);
+    } finally {
+      setCollecting(false);
     }
   }
 
@@ -157,6 +199,13 @@ export function History() {
         <span className="muted small">1 แถว = 1 ชุดรูปที่สมบูรณ์ · เวลาเป็นเวลาประเทศไทย (Asia/Bangkok)</span>
       </div>
 
+      <SavedFilterBar
+        profiles={profiles}
+        current={workflowIds}
+        canManage={me.can('filters.manage')}
+        onApply={(ids) => chooseProfiles(ids)}
+      />
+
       <section className="card filters" aria-label="ตัวกรอง">
         <div className="field">
           <span>ช่วงวันที่</span>
@@ -171,28 +220,32 @@ export function History() {
           <input className="input" type="time" step={1} value={endTime} onChange={(e) => setEndTime(e.target.value.length === 5 ? e.target.value + ':00' : e.target.value)} disabled={!range} />
         </label>
         <label className="field grow">
-          <span>ค้นหาทะเบียน เลขบาร์ ผู้ถ่าย หรือรหัสชุด</span>
-          <input className="input" type="search" placeholder="เช่น กข 1234, 1234, SAM1VFKD36, VFKD36, PF-000123, สมชาย" value={q} onChange={(e) => setQ(e.target.value)} />
+          <span>ค้นหาทะเบียน เลขบาร์ เลขพัสดุ ผู้ถ่าย หรือรหัสชุด</span>
+          <input className="input" type="search" placeholder="เช่น กข 1234, 1234, SAM1VFKD36, VFKD36, TH4701…, PF-000123, สมชาย" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         {profiles.length > 1 && (
-          <label className="field">
-            <span>รูปแบบการถ่าย</span>
-            <select className="input" value={workflowId} onChange={(e) => { setWorkflowId(e.target.value); setOperatorId(''); }}>
-              <option value="">ทุกรูปแบบ</option>
+          <fieldset className="field profile-checks">
+            <legend>รูปแบบการถ่าย</legend>
+            <div className="check-chips">
               {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
+                <label key={p.id} className={`check-chip${workflowIds.includes(p.id) ? ' is-on' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={workflowIds.includes(p.id)}
+                    onChange={() => chooseProfiles(workflowIds.includes(p.id) ? workflowIds.filter((x) => x !== p.id) : [...workflowIds, p.id])}
+                  />
                   {p.name}
-                </option>
+                </label>
               ))}
-            </select>
-          </label>
+            </div>
+          </fieldset>
         )}
         <label className="field">
           <span>ผู้ถ่าย (ไอดี)</span>
           <select className="input" value={operatorId} onChange={(e) => setOperatorId(e.target.value)}>
             <option value="">ทุกคน</option>
             {operators
-              .filter((o) => !workflowId || o.workflow_id === workflowId)
+              .filter((o) => !workflowIds.length || workflowIds.includes(o.workflow_id))
               .map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.display_name} ({o.username})
@@ -207,6 +260,7 @@ export function History() {
             <option value="missing">ไม่ระบุ (ยังไม่มีทะเบียน)</option>
             <option value="unsure">อ่านอัตโนมัติแบบไม่แน่ใจ (⚠ ต่ำกว่า 80%)</option>
             <option value="nobar">ยังไม่มีเลขบาร์รถ</option>
+            <option value="parcelcheck">เลขพัสดุต้องตรวจ (⚠ ไม่ตรงกัน / อ่านไม่ได้)</option>
           </select>
         </label>
         <label className="field">
@@ -243,10 +297,34 @@ export function History() {
             {loading ? <span className="spinner" /> : total === 0 ? 'ไม่พบรายการ' : `แสดง ${offset + 1}–${offset + rows.length} จาก ${total.toLocaleString()} ชุด`}
           </span>
           <span style={{ flex: 1 }} />
-          {me.can('sets.export') && (
-            <button className="btn btn-sm" disabled={selected.size === 0 || !!exporting || selected.size > me.settings.exportMaxSets} onClick={() => void runExport()} title={`ได้สูงสุด ${me.settings.exportMaxSets} ชุดต่อครั้ง`}>
-              ⬇ ส่งออก Excel {selected.size ? `(${selected.size} ชุด)` : ''}
-            </button>
+          {me.can('sets.export') && exportInfo && exportInfo.formats.length > 0 && (
+            <>
+              <span className="pill pill-ok small" title={`ส่งออกได้วันละ ${exportInfo.perDay} ครั้ง · รีเซ็ตเที่ยงคืน`}>เหลือวันนี้ {exportInfo.remainingToday} ครั้ง</span>
+              <span className="menu-wrap">
+                <button className="btn btn-sm" disabled={!!exporting || collecting} aria-haspopup="menu" aria-expanded={exportMenu} onClick={() => setExportMenu((v) => !v)}>
+                  ⬇ ส่งออก {selected.size ? `(${selected.size} ชุด)` : ''} ▾
+                </button>
+                {exportMenu && (
+                  <div className="menu" role="menu">
+                    {exportInfo.formats.map((f) => {
+                      const max = exportInfo.maxSets[f];
+                      const why =
+                        exportInfo.remainingToday <= 0 ? 'วันนี้ครบแล้ว' : selected.size === 0 ? 'ติ๊กเลือกชุดก่อน' : selected.size > max ? `เลือกเกิน ${max} ชุด` : '';
+                      return (
+                        <button key={f} role="menuitem" className="menu-item" disabled={!!why} onClick={() => void runExport(f)}>
+                          {EXPORT_FORMAT_LABELS[f]} <span className="muted small">({why || `≤${max} ชุด`}{f === 'pdf' ? ' · แนะนำทำบนคอม' : f === 'csv' ? ' · ไม่นับรูป' : ''})</span>
+                        </button>
+                      );
+                    })}
+                    <hr />
+                    <button role="menuitem" className="menu-item" disabled={total === 0 || !!timeError} onClick={() => void selectAllForFilter()}>
+                      ☑ เลือกทั้งหมดตามตัวกรอง ({total.toLocaleString()} ชุด
+                      {total > Math.max(...exportInfo.formats.map((f) => exportInfo.maxSets[f])) ? ` → ได้ ${Math.max(...exportInfo.formats.map((f) => exportInfo.maxSets[f]))} ชุดแรก` : ''})
+                    </button>
+                  </div>
+                )}
+              </span>
+            </>
           )}
           {me.can('sets.editPlate') && (
             <button
@@ -310,11 +388,12 @@ export function History() {
         </div>
         {exporting && (
           <div className="banner banner-ok export-progress">
-            กำลังสร้างไฟล์ Excel… {exporting.done}/{exporting.total || '…'} รูป
+            กำลังสร้าง{exporting.format === 'pdf' ? ' PDF' : exporting.format === 'csv' ? ' CSV' : 'ไฟล์ Excel'}… {exporting.done}/{exporting.total || '…'} รูป
             <progress max={exporting.total || 1} value={exporting.done} />
             <button className="btn btn-sm" onClick={() => exporting.ctrl.abort()}>ยกเลิก</button>
           </div>
         )}
+        {exportNote && <p className={`banner ${exportNote.ok ? 'banner-ok' : 'banner-warn'}`} role="status">{exportNote.text}</p>}
         {error && <p className="banner banner-bad">{error}</p>}
         <div className="table-scroll">
           <table className="table">
@@ -361,6 +440,7 @@ export function History() {
                   onDelete={me.can('sets.remove') ? () => setDeleting([r.id]) : undefined}
                   profileName={profiles.length > 1 ? profiles.find((p) => p.id === r.workflowId)?.name : undefined}
                   canEditPlate={me.can('sets.editPlate')}
+                  onParcelSaved={(parcelNo) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none', parcelCheck: parcelNo ? 'ok' : 'missing' } : x)) } : d))}
                   onBarSaved={(barCode) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, barCode, barCodeSource: barCode ? 'manual' : 'none' } : x)) } : d))}
                   onPlateSaved={(plate) =>
                     setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, plate, plateDisplay: plate || x.plateDisplay, plateSource: plate ? 'manual' : 'none', plateConfidence: null } : x)) } : d))
@@ -390,6 +470,119 @@ export function History() {
   );
 }
 
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/**
+ * Shared filter cards above the history filters ("คลังสินค้า", "OUTBOUND" …). Everyone with
+ * history access sees and uses the same cards; only filters.manage can add, rename or remove.
+ */
+function SavedFilterBar({
+  profiles,
+  current,
+  canManage,
+  onApply,
+}: {
+  profiles: { id: string; name: string }[];
+  current: string[];
+  canManage: boolean;
+  onApply: (ids: string[]) => void;
+}) {
+  const [filters, setFilters] = useState<SavedFilter[]>([]);
+  /** Inline form: a new card, or renaming an existing one. */
+  const [form, setForm] = useState<{ id?: string; name: string; updateIds: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const reload = useCallback(() => api<{ filters: SavedFilter[] }>('GET', '/api/admin/saved-filters').then((r) => setFilters(r.filters), () => undefined), []);
+  useEffect(() => void reload(), [reload]);
+
+  const live = new Set(profiles.map((p) => p.id));
+  const idsOf = (f: SavedFilter) => f.workflowIds.filter((id) => live.has(id));
+  const active = filters.find((f) => current.length > 0 && sameIds(idsOf(f), current));
+  if (!filters.length && !(canManage && profiles.length > 1)) return null;
+
+  async function save() {
+    if (!form) return;
+    setBusy(true);
+    setErr('');
+    try {
+      if (form.id) await api('PATCH', `/api/admin/saved-filters/${form.id}`, { name: form.name, ...(form.updateIds ? { workflowIds: current } : {}) });
+      else await api('POST', '/api/admin/saved-filters', { name: form.name, workflowIds: current });
+      setForm(null);
+      await reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(f: SavedFilter) {
+    if (!confirm(`ลบการ์ด "${f.name}"? (ชุดรูปไม่ถูกลบ)`)) return;
+    try {
+      await api('DELETE', `/api/admin/saved-filters/${f.id}`);
+      await reload();
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  }
+
+  const profileNames = (f: SavedFilter) => idsOf(f).map((id) => profiles.find((p) => p.id === id)?.name ?? id).join(', ');
+
+  return (
+    <nav className="saved-filters" aria-label="การ์ดตัวกรองที่บันทึกไว้">
+      {filters.map((f) => (
+        <span key={f.id} className={`saved-filter${active?.id === f.id ? ' is-active' : ''}`}>
+          <button
+            type="button"
+            className="saved-filter-main"
+            aria-pressed={active?.id === f.id}
+            title={profileNames(f) || 'ไม่มีรูปแบบที่ใช้อยู่แล้ว'}
+            onClick={() => onApply(active?.id === f.id ? [] : idsOf(f))}
+          >
+            {f.name}
+          </button>
+          {canManage && active?.id === f.id && (
+            <>
+              <button type="button" className="saved-filter-tool" title="แก้ชื่อการ์ด" onClick={() => setForm({ id: f.id, name: f.name, updateIds: false })}>✎</button>
+              <button type="button" className="saved-filter-tool" title="ลบการ์ด" onClick={() => void remove(f)}>✕</button>
+            </>
+          )}
+        </span>
+      ))}
+      {canManage && !form && (
+        <button
+          type="button"
+          className="btn btn-sm saved-filter-add"
+          disabled={!current.length}
+          title={current.length ? 'บันทึกรูปแบบที่ติ๊กอยู่เป็นการ์ด ให้ทุกคนกดใช้ได้' : 'ติ๊กรูปแบบการถ่ายด้านล่างก่อน'}
+          onClick={() => setForm({ name: '', updateIds: false })}
+        >
+          + บันทึกตัวกรองนี้
+        </button>
+      )}
+      {form && (
+        <form
+          className="saved-filter-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <input className="input input-sm" autoFocus maxLength={30} placeholder="ชื่อการ์ด เช่น คลังสินค้า" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          {form.id && current.length > 0 && (
+            <label className="small">
+              <input type="checkbox" checked={form.updateIds} onChange={(e) => setForm({ ...form, updateIds: e.target.checked })} /> ใช้รูปแบบที่ติ๊กอยู่ตอนนี้
+            </label>
+          )}
+          <button className="btn btn-sm btn-primary" disabled={busy || !form.name.trim()}>บันทึก</button>
+          <button type="button" className="btn btn-sm" onClick={() => { setForm(null); setErr(''); }}>ยกเลิก</button>
+          {err && <span className="small text-bad">{err}</span>}
+        </form>
+      )}
+    </nav>
+  );
+}
+
 function storageLabel(r: SetRow) {
   const pills = [];
   if (r.folderStatus === 'ready') pills.push(<span key="d" className="pill pill-ok">Drive ✓</span>);
@@ -413,6 +606,7 @@ function Row({
   canEditPlate,
   onPlateSaved,
   onBarSaved,
+  onParcelSaved,
 }: {
   r: SetRow;
   checked: boolean;
@@ -424,6 +618,7 @@ function Row({
   canEditPlate?: boolean;
   onPlateSaved?: (plate: string | null) => void;
   onBarSaved?: (bar: string | null) => void;
+  onParcelSaved?: (parcelNo: string | null) => void;
 }) {
   const complete = r.activeCount >= r.requiredCount;
   return (
@@ -449,6 +644,17 @@ function Row({
             <span className="mono">{r.barCode ?? '—'}</span>
           )}
         </div>
+        {(r.parcelNo || (r.parcelCheck && r.parcelCheck !== 'ok')) && (
+          <div className="bar-line small">
+            <span className="muted">พัสดุ </span>
+            {canEditPlate && r.status !== 'open' ? (
+              <PlateEdit kind="parcel" setId={r.id} plate={r.parcelNo ?? null} placeholder="—" onSaved={(p) => onParcelSaved?.(p)} />
+            ) : (
+              <span className="mono">{r.parcelNo ?? '—'}</span>
+            )}
+            <ParcelCheckPill check={r.parcelCheck} reads={r.parcelReads} />
+          </div>
+        )}
         {r.plateSource === 'manual' && <span className="pill pill-info tiny" title="แก้ไขโดยผู้ดูแล">แก้ไขแล้ว</span>}
         {r.plateSource === 'ocr' && r.plateConfidence != null && (
           <span
@@ -556,6 +762,19 @@ function SetViewer({ id, onClose, onChanged }: { id: string; onClose: () => void
               onChanged?.();
             }}
           />
+          <span className="small muted">เลขพัสดุ</span>
+          <PlateEdit
+            kind="parcel"
+            setId={id}
+            plate={d.set.parcelNo ?? null}
+            placeholder="ยังไม่มี"
+            onSaved={() => {
+              reload();
+              onChanged?.();
+            }}
+          />
+          <ParcelCheckPill check={d.set.parcelCheck} reads={d.set.parcelReads} />
+          {d.set.parcelReads && <span className="small muted">{parcelReadsText(d.set.parcelReads)}</span>}
         </div>
       )}
       {!d && !error && <span className="spinner" />}
@@ -1004,8 +1223,8 @@ function PlateEdit({
   placeholder: string;
   startEditing?: boolean;
   onSaved: (plate: string | null) => void;
-  /** 'plate' = ทะเบียน, 'bar' = เลขบาร์รถ */
-  kind?: 'plate' | 'bar';
+  /** 'plate' = ทะเบียน, 'bar' = เลขบาร์รถ, 'parcel' = เลขพัสดุ */
+  kind?: 'plate' | 'bar' | 'parcel';
 }) {
   const [editing, setEditing] = useState(!!startEditing);
   const [value, setValue] = useState(plate ?? '');
@@ -1018,7 +1237,11 @@ function PlateEdit({
     setBusy(true);
     setErr('');
     try {
-      if (kind === 'bar') {
+      if (kind === 'parcel') {
+        const r = await api<{ parcelNo: string | null }>('PUT', `/api/admin/sets/${setId}/parcel`, { parcelNo: v });
+        setEditing(false);
+        onSaved(r.parcelNo);
+      } else if (kind === 'bar') {
         const r = await api<{ barCode: string | null }>('PUT', `/api/admin/sets/${setId}/barcode`, { barCode: v });
         setEditing(false);
         onSaved(r.barCode);
@@ -1035,8 +1258,8 @@ function PlateEdit({
   }
   if (!editing) {
     return (
-      <button type="button" className={`plate-edit-view ${kind === 'bar' ? 'is-bar' : ''}`} onClick={() => setEditing(true)} title={kind === 'bar' ? 'คลิกเพื่อแก้เลขบาร์รถ' : 'คลิกเพื่อแก้ทะเบียน'}>
-        {plate ? kind === 'bar' ? <span className="mono">{plate}</span> : <strong>{plate}</strong> : <span className="muted">{placeholder}</span>}
+      <button type="button" className={`plate-edit-view ${kind !== 'plate' ? 'is-bar' : ''}`} onClick={() => setEditing(true)} title={kind === 'parcel' ? 'คลิกเพื่อแก้เลขพัสดุ' : kind === 'bar' ? 'คลิกเพื่อแก้เลขบาร์รถ' : 'คลิกเพื่อแก้ทะเบียน'}>
+        {plate ? kind !== 'plate' ? <span className="mono">{plate}</span> : <strong>{plate}</strong> : <span className="muted">{placeholder}</span>}
         <span className="plate-edit-pen" aria-hidden>✏️</span>
       </button>
     );
@@ -1047,9 +1270,9 @@ function PlateEdit({
         className="input input-sm"
         value={value}
         autoFocus
-        maxLength={kind === 'bar' ? 20 : 60}
-        placeholder={kind === 'bar' ? 'เช่น SAM1VFKD36' : 'เช่น บร 7865 (เพชรบุรี)'}
-        aria-label={kind === 'bar' ? 'เลขบาร์รถ' : 'ทะเบียน'}
+        maxLength={kind === 'bar' ? 20 : kind === 'parcel' ? 30 : 60}
+        placeholder={kind === 'parcel' ? 'เช่น TH47014ZZ3K93C' : kind === 'bar' ? 'เช่น SAM1VFKD36' : 'เช่น บร 7865 (เพชรบุรี)'}
+        aria-label={kind === 'parcel' ? 'เลขพัสดุ' : kind === 'bar' ? 'เลขบาร์รถ' : 'ทะเบียน'}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') void save();
@@ -1067,6 +1290,27 @@ function PlateEdit({
         ยกเลิก
       </button>
       {err && <span className="small text-bad">{err}</span>}
+    </span>
+  );
+}
+
+const PARCEL_CHECK_TEXT: Record<string, string> = {
+  single: '⚠ อ่านได้ทางเดียว ควรตรวจ',
+  conflict: '⚠ บาร์โค้ด/QR/ตัวพิมพ์ ไม่ตรงกัน',
+  missing: '⚠ อ่านเลขพัสดุไม่ได้',
+  pending: 'กำลังอ่าน…',
+};
+
+function parcelReadsText(reads: NonNullable<SetRow['parcelReads']>) {
+  const v = (x?: string | null) => x ?? '—';
+  return `บาร์โค้ด ${v(reads.barcode)} · QR ${v(reads.qr)} · ตัวพิมพ์ ${v(reads.ocr)}`;
+}
+
+function ParcelCheckPill({ check, reads }: { check?: SetRow['parcelCheck']; reads?: SetRow['parcelReads'] }) {
+  if (!check || check === 'ok') return null;
+  return (
+    <span className={`pill tiny ${check === 'pending' ? '' : 'pill-warn'}`} title={reads ? parcelReadsText(reads) : undefined}>
+      {PARCEL_CHECK_TEXT[check] ?? check}
     </span>
   );
 }

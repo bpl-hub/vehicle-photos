@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { AppBindings, AuthUser } from '../env';
-import type { AppSettings, Role } from '../../shared/types';
+import type { AppSettings, Role, SavedFilter } from '../../shared/types';
 import { ROLES } from '../../shared/types';
 import { buildInterval } from '../../shared/time';
 import { BUILTIN_TRANSLATIONS, TRANSLATION_KEYS } from '../../shared/i18n';
@@ -39,14 +39,16 @@ import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/ca
 import { audit } from '../services/audit';
 import { processJobs } from '../services/maintenance';
 import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound, trashSelected } from '../services/drivetrash';
-import { applyBarCode, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
-import { normalizeBarCode } from '../../shared/plate';
+import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
+import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
 import { buildAuthUrl, clearToken, exchangeCode, loadToken, oauthRedirectUri, saveToken } from '../drive/google';
 import { syncProfileFolderName, syncRoundFolderName } from '../drive/folders';
 import { publicIdFromSeq } from '../../shared/names';
 import { bangkokDate } from '../../shared/time';
+import { exportStatus, getExportConfig, reserveExport, saveExportConfig, validateExportConfig } from '../services/exports';
+import { EXPORT_FORMATS, EXPORT_LIMITS, type ExportFormat } from '../../shared/exports';
 
 export const admin = new Hono<AppBindings>();
 const baseUrl = (url: string) => new URL(url).origin;
@@ -98,7 +100,8 @@ admin.get('/me', async (c) => {
     permissions: permissionsFor(user.role),
     manageableRoles: manageableRoles(user.role),
     demo: isDemo(c.env),
-    settings: { defaultLanguage: settings.defaultLanguage, exportMaxSets: settings.exportMaxSets, unknownPlateLabel: settings.unknownPlateLabel },
+    settings: { defaultLanguage: settings.defaultLanguage, unknownPlateLabel: settings.unknownPlateLabel },
+    export: can(user.role, 'sets.export') ? await exportStatus(c.env, user) : null,
     today: bangkokDate(Date.now()),
   });
 });
@@ -115,6 +118,38 @@ admin.post('/me/password', async (c) => {
 });
 
 // ---------- Photo set history ----------
+/** A list of capture profile ids (for the multi-profile filter and saved filter cards). */
+function parseWorkflowIds(v: unknown): string[] {
+  if (!Array.isArray(v)) throw badRequest('workflowIds must be a list.');
+  const ids = [...new Set(v.filter((x) => x !== '').map((x) => str(x, 'workflowIds', { max: 40 })))];
+  if (ids.length > 30) throw badRequest('Too many profiles.');
+  return ids;
+}
+
+/** Profile ids for a saved filter: at least one, each must be a live profile. */
+async function validProfileIds(env: AppBindings['Bindings'], v: unknown): Promise<string[]> {
+  const ids = parseWorkflowIds(v);
+  if (!ids.length) throw badRequest('เลือกรูปแบบการถ่ายอย่างน้อย 1 แบบ');
+  const live = new Set((await listProfiles(env)).map((p) => p.id));
+  if (ids.some((id) => !live.has(id))) throw badRequest('ไม่พบรูปแบบการถ่ายบางแบบ');
+  return ids;
+}
+
+async function listSavedFilters(env: AppBindings['Bindings']): Promise<SavedFilter[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT id, name, workflow_ids, sort FROM saved_filters WHERE archived_at IS NULL ORDER BY sort, created_at`,
+  ).all<{ id: string; name: string; workflow_ids: string; sort: number }>();
+  return results.map((r) => ({ id: r.id, name: r.name, workflowIds: safeIds(r.workflow_ids), sort: r.sort }));
+}
+function safeIds(json: string): string[] {
+  try {
+    const v = JSON.parse(json);
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 function parseHistoryQuery(q: Record<string, string>): HistoryQuery {
   const out: HistoryQuery = {};
   if (q.startDate || q.endDate) {
@@ -128,9 +163,10 @@ function parseHistoryQuery(q: Record<string, string>): HistoryQuery {
   }
   if (q.q) out.q = q.q;
   if (q.workflowId) out.workflowId = str(q.workflowId, 'workflowId', { max: 40 });
+  if (q.workflowIds) out.workflowIds = parseWorkflowIds(q.workflowIds.split(','));
   if (q.operatorId) out.operatorId = str(q.operatorId, 'operatorId', { max: 64 });
   if (q.plate) {
-    if (!['missing', 'unsure', 'nobar'].includes(q.plate)) throw badRequest('Invalid plate filter.');
+    if (!['missing', 'unsure', 'nobar', 'parcelcheck'].includes(q.plate)) throw badRequest('Invalid plate filter.');
     out.plate = q.plate as HistoryQuery['plate'];
   }
   if (q.status) {
@@ -285,6 +321,17 @@ admin.put('/sets/:id/barcode', requirePermission('sets.editPlate'), async (c) =>
   return c.json({ ok: true, barCode: clean || null, folder });
 });
 
+admin.put('/sets/:id/parcel', requirePermission('sets.editPlate'), async (c) => {
+  const { parcelNo } = await readJson<{ parcelNo: string }>(c);
+  const id = c.req.param('id');
+  const r = await loadVisibleSet(c.env, c.get('user'), id);
+  const clean = normalizeParcelNo(String(parcelNo ?? ''));
+  if (String(parcelNo ?? '').trim() && !clean) throw badRequest('เลขพัสดุใช้ได้เฉพาะตัวอักษรอังกฤษและตัวเลข');
+  await setParcelManual(c.env, id, clean);
+  await audit(c.env, c.get('user'), 'set.parcel_corrected', { type: 'set', id }, { from: r.parcel_no ?? null, to: clean || null }, clientIp(c));
+  return c.json({ ok: true, parcelNo: clean || null });
+});
+
 admin.put('/sets/:id/plate', requirePermission('sets.editPlate'), async (c) => {
   const { plate } = await readJson<{ plate: string }>(c);
   const id = c.req.param('id');
@@ -328,17 +375,24 @@ admin.get('/images/:id/:kind{thumb|display}', requirePermission('sets.view'), as
   return serveImage(c, c.req.param('id'), c.req.param('kind') as CacheKind, false);
 });
 
-// ---------- Excel export (explicit, audited) ----------
+// ---------- Export: Excel / PDF / CSV (explicit, audited, quota-limited) ----------
+admin.get('/exports/status', requirePermission('sets.export'), async (c) => c.json(await exportStatus(c.env, c.get('user'))));
+
 admin.post('/exports', requirePermission('sets.export'), async (c) => {
-  const { setIds } = await readJson<{ setIds: string[] }>(c);
+  const body = await readJson<{ setIds: string[]; format?: ExportFormat }>(c);
+  const format: ExportFormat = body.format ?? 'excel';
+  if (!EXPORT_FORMATS.includes(format)) throw badRequest('ไม่รู้จักรูปแบบไฟล์นี้');
+  const setIds = Array.isArray(body.setIds) ? [...new Set(body.setIds.map(String))] : [];
+  if (setIds.length === 0) throw badRequest('กรุณาเลือกอย่างน้อย 1 ชุด');
+  const cfg = await getExportConfig(c.env);
+  // Cheap size check before loading anything (reserveExport checks again with the real numbers).
+  if (setIds.length > cfg.maxSets[format]) throw badRequest(`ส่งออกแบบนี้ได้สูงสุด ${cfg.maxSets[format]} ชุดต่อครั้ง`);
   const settings = await getSettings(c.env);
-  if (!Array.isArray(setIds) || setIds.length === 0) throw badRequest('กรุณาเลือกอย่างน้อย 1 ชุด');
-  if (setIds.length > settings.exportMaxSets) throw badRequest(`ส่งออกได้สูงสุด ${settings.exportMaxSets} ชุดต่อครั้ง`);
   const user = c.get('user');
   const drive = getDrive(c.env, baseUrl(c.req.url));
   const sets = [];
-  for (const id of [...new Set(setIds)]) {
-    const d = await setDetails(c.env, user, String(id), settings, drive);
+  for (const id of setIds) {
+    const d = await setDetails(c.env, user, id, settings, drive);
     sets.push({
       ...d.set,
       steps: d.steps.map((s) => {
@@ -353,21 +407,52 @@ admin.post('/exports', requirePermission('sets.export'), async (c) => {
       }),
     });
   }
-  const exportId = randomToken(18);
+  const thumbs = sets.reduce((n, s) => n + s.steps.filter((x) => x.image).length, 0);
   const now = Date.now();
-  await c.env.DB.prepare(`INSERT INTO exports (id, user_id, round_ids, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`)
-    .bind(exportId, user.id, JSON.stringify(sets.map((s) => s.id)), now, now + 3600_000)
+  const reserved = await reserveExport(c.env, user, format, sets.length, thumbs, now);
+  const exportId = randomToken(18);
+  await c.env.DB.prepare(`INSERT INTO exports (id, user_id, round_ids, created_at, expires_at, format) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(exportId, user.id, JSON.stringify(sets.map((s) => s.id)), now, now + 3600_000, format)
     .run();
-  await audit(c.env, user, 'sets.export', { type: 'export', id: exportId }, { count: sets.length, publicIds: sets.map((s) => s.publicId) }, clientIp(c), now);
-  return c.json({ exportId, sets });
+  await audit(c.env, user, 'sets.export', { type: 'export', id: exportId }, { format, count: sets.length, thumbs: reserved.thumbs, publicIds: sets.map((s) => s.publicId) }, clientIp(c), now);
+  return c.json({ exportId, format, sets, remainingToday: reserved.remainingToday });
 });
 
+/** Thumbnails only (never full-size photos), and only for Excel/PDF grants. */
 admin.get('/exports/:exportId/images/:imageId', requirePermission('sets.export'), async (c) => {
   const grant = await c.env.DB.prepare(`SELECT * FROM exports WHERE id = ?`).bind(c.req.param('exportId')).first<any>();
-  if (!grant || grant.user_id !== c.get('user').id || grant.expires_at < Date.now()) throw forbidden('Export expired.');
+  if (!grant || grant.user_id !== c.get('user').id || grant.expires_at < Date.now() || grant.format === 'csv') throw forbidden('Export expired.');
   const img = await c.env.DB.prepare(`SELECT round_id FROM images WHERE id = ?`).bind(c.req.param('imageId')).first<any>();
   if (!img || !JSON.parse(grant.round_ids).includes(img.round_id)) throw forbidden();
-  return serveImage(c, c.req.param('imageId'), 'display', true);
+  return serveImage(c, c.req.param('imageId'), 'thumb', true);
+});
+
+admin.get('/export-config', requirePermission('export.manage'), async (c) => {
+  const status = await exportStatus(c.env, c.get('user'));
+  return c.json({ config: await getExportConfig(c.env), systemThumbsUsed: status.systemThumbsUsed, limits: EXPORT_LIMITS });
+});
+
+admin.put('/export-config', requirePermission('export.manage'), async (c) => {
+  const next = validateExportConfig(await readJson<unknown>(c));
+  const user = c.get('user');
+  await saveExportConfig(c.env, next, user.id, Date.now());
+  await audit(c.env, user, 'export.config_updated', { type: 'settings', id: 'export' }, next, clientIp(c));
+  return c.json({ config: next });
+});
+
+/** A member's own exports-per-day. null = use the role's value, 0 = exports off. */
+admin.put('/users/:id/export-quota', requirePermission('export.manage'), async (c) => {
+  const { quota } = await readJson<{ quota: number | null }>(c);
+  const id = c.req.param('id');
+  const value = quota === null || (quota as unknown) === '' ? null : Number(quota);
+  if (value !== null && (!Number.isInteger(value) || value < EXPORT_LIMITS.perDay[0] || value > EXPORT_LIMITS.perDay[1])) {
+    throw badRequest(`ครั้งต่อวันต้องเป็นจำนวนเต็ม ${EXPORT_LIMITS.perDay[0]}–${EXPORT_LIMITS.perDay[1]} หรือเว้นว่าง`);
+  }
+  const target = await c.env.DB.prepare(`SELECT id, export_quota FROM users WHERE id = ? AND deleted_at IS NULL`).bind(id).first<any>();
+  if (!target) throw notFound('User not found.');
+  await c.env.DB.prepare(`UPDATE users SET export_quota = ?, updated_at = ? WHERE id = ?`).bind(value, Date.now(), id).run();
+  await audit(c.env, c.get('user'), 'user.export_quota', { type: 'user', id }, { from: target.export_quota, to: value }, clientIp(c));
+  return c.json({ ok: true, quota: value });
 });
 
 // ---------- Settings ----------
@@ -466,6 +551,46 @@ admin.put('/workflows/:id/field-settings', requirePermission('config.edit'), asy
   const textCount = Object.values(value.texts).reduce((n, t) => n + Object.keys(t).length, 0);
   await audit(c.env, c.get('user'), 'workflow_profile.field_settings', { type: 'workflow', id }, { settings: Object.keys(value.settings), texts: textCount }, clientIp(c));
   return c.json(value);
+});
+
+// ---------- Saved history filters ("การ์ดตัวกรอง") ----------
+/** Everyone who can open the history sees the same cards; only filters.manage can change them. */
+admin.get('/saved-filters', requirePermission('sets.view'), async (c) => c.json({ filters: await listSavedFilters(c.env) }));
+
+admin.post('/saved-filters', requirePermission('filters.manage'), async (c) => {
+  const body = await readJson<{ name: string; workflowIds: unknown }>(c);
+  const name = str(body.name, 'name', { min: 1, max: 30 });
+  const ids = await validProfileIds(c.env, body.workflowIds);
+  const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(MAX(sort), 0) AS m FROM saved_filters WHERE archived_at IS NULL`).first<{ n: number; m: number }>();
+  if ((n?.n ?? 0) >= 20) throw badRequest('บันทึกการ์ดได้สูงสุด 20 ใบ ลบใบที่ไม่ใช้ก่อน');
+  const id = uuid();
+  const now = Date.now();
+  await c.env.DB.prepare(`INSERT INTO saved_filters (id, name, workflow_ids, sort, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(id, name, JSON.stringify(ids), (n?.m ?? 0) + 1, c.get('user').id, now)
+    .run();
+  await audit(c.env, c.get('user'), 'saved_filter.created', { type: 'saved_filter', id }, { name, workflowIds: ids }, clientIp(c), now);
+  return c.json({ id });
+});
+
+admin.patch('/saved-filters/:id', requirePermission('filters.manage'), async (c) => {
+  const id = c.req.param('id');
+  const body = await readJson<{ name?: string; workflowIds?: unknown }>(c);
+  const row = await c.env.DB.prepare(`SELECT id FROM saved_filters WHERE id = ? AND archived_at IS NULL`).bind(id).first();
+  if (!row) throw notFound('ไม่พบการ์ดตัวกรองนี้');
+  const name = body.name != null ? str(body.name, 'name', { min: 1, max: 30 }) : null;
+  const ids = body.workflowIds != null ? JSON.stringify(await validProfileIds(c.env, body.workflowIds)) : null;
+  await c.env.DB.prepare(`UPDATE saved_filters SET name = COALESCE(?, name), workflow_ids = COALESCE(?, workflow_ids) WHERE id = ?`).bind(name, ids, id).run();
+  await audit(c.env, c.get('user'), 'saved_filter.updated', { type: 'saved_filter', id }, { name, workflowIds: ids && JSON.parse(ids) }, clientIp(c));
+  return c.json({ ok: true });
+});
+
+/** Removing a card only hides it (archived_at); no photo set or Drive file is touched. */
+admin.delete('/saved-filters/:id', requirePermission('filters.manage'), async (c) => {
+  const id = c.req.param('id');
+  const res = await c.env.DB.prepare(`UPDATE saved_filters SET archived_at = ? WHERE id = ? AND archived_at IS NULL`).bind(Date.now(), id).run();
+  if (!res.meta.changes) throw notFound('ไม่พบการ์ดตัวกรองนี้');
+  await audit(c.env, c.get('user'), 'saved_filter.removed', { type: 'saved_filter', id }, undefined, clientIp(c));
+  return c.json({ ok: true });
 });
 
 /** People who take photos, for the history "ผู้ถ่าย" filter. */
@@ -583,7 +708,7 @@ const ONLINE_WINDOW_MS = 11 * 60_000;
 admin.get('/users', requirePermission('users.manage'), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT u.id, u.username, u.display_name, u.role, u.disabled, u.must_change_password, u.language, u.created_at,
-       COALESCE(u.workflow_id, 'default') AS workflow_id,
+       COALESCE(u.workflow_id, 'default') AS workflow_id, u.export_quota,
        (u.pin_hash IS NOT NULL) AS has_pin,
        (SELECT MAX(last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen_at,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > ?1) AS active_sessions,

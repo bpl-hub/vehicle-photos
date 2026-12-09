@@ -1,3 +1,4 @@
+import type { ParcelCheck, ParcelReads } from './plate';
 export type Role = 'super_admin' | 'admin' | 'reviewer' | 'operator';
 export const ROLES: Role[] = ['super_admin', 'admin', 'reviewer', 'operator'];
 export const FIELD_ROLES: Role[] = ['super_admin', 'admin', 'operator'];
@@ -10,13 +11,14 @@ export interface WorkflowStep {
   id: string;
   required: boolean;
   allowUpload: boolean;
-  /** Run plate recognition on this step's image. */
+  /** Run text recognition (OCR) on this step's image. */
   ocr: boolean;
   /**
    * What the photo shows: 'plate' = the licence plate itself; 'document' = a printed slip
-   * (e.g. the dispatch slip) where the plate is printed as "บร7865(เพชรบุรี)".
+   * (e.g. the dispatch slip) where the plate is printed as "บร7865(เพชรบุรี)";
+   * 'parcel' = a parcel label whose tracking number ("เลขพัสดุ") is read (never the plate).
    */
-  ocrKind?: 'plate' | 'document';
+  ocrKind?: OcrKind;
   /**
    * Aiming frame in the in-app camera. Absent = derived from OCR (plate → 'plate',
    * document → 'slip', no OCR → none). 'slip_line' = a thin band for zooming on the plate line.
@@ -30,6 +32,9 @@ export interface WorkflowStep {
   labels: Record<string, string>;
 }
 
+export type OcrKind = 'plate' | 'document' | 'parcel';
+export const OCR_KINDS: OcrKind[] = ['plate', 'document', 'parcel'];
+
 export type StepGuide = 'none' | 'plate' | 'slip' | 'slip_line';
 export const SMALL_IMAGE_EDGE = 960;
 export const STEP_IMAGE_EDGES = [640, 800, 960, 1280, 1600, 1920, 2048] as const;
@@ -41,8 +46,8 @@ export function stepImageEdge(s: { imageEdge?: number; imageSize?: 'normal' | 's
 }
 
 /** The frame shown for a step (explicit choice, else derived from its OCR setting). */
-export function stepGuide(s: { ocr: boolean; ocrKind?: 'plate' | 'document'; guide?: StepGuide }): Exclude<StepGuide, 'none'> | null {
-  const g = s.guide ?? (s.ocr ? (s.ocrKind === 'document' ? 'slip' : 'plate') : 'none');
+export function stepGuide(s: { ocr: boolean; ocrKind?: OcrKind; guide?: StepGuide }): Exclude<StepGuide, 'none'> | null {
+  const g = s.guide ?? (s.ocr ? (s.ocrKind === 'document' || s.ocrKind === 'parcel' ? 'slip' : 'plate') : 'none');
   return g === 'none' ? null : g;
 }
 
@@ -231,6 +236,8 @@ export interface CompleteImageRequest {
   originalBytes?: number;
   /** Bar number decoded from the slip barcode on the phone (Android Chrome), if any. */
   barCode?: string | null;
+  /** Parcel-label photo: barcode / QR code decoded from it on the phone (raw text), if any. */
+  parcelCodes?: { barcode?: string | null; qr?: string | null } | null;
 }
 
 export interface CompleteImageResponse {
@@ -277,6 +284,21 @@ export interface SetRow {
   /** Dispatch-slip bar number ("เลขบาร์รถ"). */
   barCode?: string | null;
   barCodeSource?: 'none' | 'ocr' | 'device' | 'manual';
+  /** Parcel number ("เลขพัสดุ"). */
+  parcelNo?: string | null;
+  parcelNoSource?: 'none' | 'auto' | 'manual';
+  /** 'single' / 'conflict' / 'missing' = a person should check it. */
+  parcelCheck?: ParcelCheck | null;
+  /** What each source read (barcode / QR / printed text). */
+  parcelReads?: ParcelReads | null;
+}
+
+/** A shared history filter card ("การ์ดตัวกรอง"): a named set of capture profiles. */
+export interface SavedFilter {
+  id: string;
+  name: string;
+  workflowIds: string[];
+  sort: number;
 }
 
 export interface SetListResponse {

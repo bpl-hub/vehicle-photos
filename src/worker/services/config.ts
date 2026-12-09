@@ -1,5 +1,5 @@
 import type { Env } from '../env';
-import { STEP_IMAGE_EDGES } from '../../shared/types';
+import { OCR_KINDS, STEP_IMAGE_EDGES } from '../../shared/types';
 import { OCR_PROVIDERS, DEFAULT_SETTINGS, PROFILE_SETTING_KEYS, type ProfileFieldSettings, type ProfileSettingKey, type AppSettings, type Language, type WorkflowStep, type WorkflowVersion } from '../../shared/types';
 import { badRequest } from '../util';
 
@@ -121,7 +121,7 @@ export function validateSteps(steps: unknown, languages: string[]): WorkflowStep
       if (typeof label === 'string' && label.trim()) labels[lang] = label.trim().slice(0, 60);
     }
     if (!languages.some((l) => labels[l])) throw badRequest(`Step ${id} needs a label.`);
-    out.push({ id, required: Boolean(raw.required), allowUpload: Boolean(raw.allowUpload), ocr: Boolean(raw.ocr), ocrKind: raw.ocrKind === 'document' ? 'document' : 'plate',
+    out.push({ id, required: Boolean(raw.required), allowUpload: Boolean(raw.allowUpload), ocr: Boolean(raw.ocr), ocrKind: OCR_KINDS.includes(raw.ocrKind) ? raw.ocrKind : 'plate',
       ...(['none', 'plate', 'slip', 'slip_line'].includes(raw.guide) ? { guide: raw.guide } : {}),
       ...(raw.imageSize === 'small' ? { imageSize: 'small' as const } : {}),
       ...((STEP_IMAGE_EDGES as readonly number[]).includes(Number(raw.imageEdge)) ? { imageEdge: Number(raw.imageEdge) } : {}),
