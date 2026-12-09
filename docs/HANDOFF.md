@@ -11,7 +11,7 @@
 
 ## ไอเดียรอสร้าง (docs/ideas/)
 ลำดับแนะนำ: A → C → B (B เสี่ยงสุด ทำทีหลังสุด)
-- `ทำ a-saved-filters` · `ทำ c-field-settings-per-profile` · `ทำ b-export-with-quota`
+- ✅ a-saved-filters ทำแล้ว (รอเจ้าของรวม PR แล้วกด Deploy · มี migration 0011) · `ทำ c-field-settings-per-profile` · `ทำ b-export-with-quota`
 
 ## รอเจ้าของตัดสิน
 - แสดงสถานะออนไลน์จากการใช้งานจริงแทนการ ping ทุก 3 นาที

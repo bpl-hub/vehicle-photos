@@ -20,6 +20,8 @@ export interface HistoryQuery {
   sort?: 'newest' | 'oldest';
   /** Only sets of this capture profile. */
   workflowId?: string;
+  /** Only sets of any of these capture profiles (OR). Combined with workflowId if both are given. */
+  workflowIds?: string[];
   /** Only sets taken by this user. */
   operatorId?: string;
   /** 'missing' = no plate yet ("ไม่ระบุ"); 'unsure' = automatic reading below 80 %. */
@@ -80,9 +82,13 @@ export function buildWhere(user: AuthUser, q: HistoryQuery): { sql: string; bind
   } else {
     if (!can(user.role, 'sets.viewRemoved')) throw forbidden();
   }
-  if (q.workflowId) {
+  const wfIds = [...new Set([...(q.workflowIds ?? []), ...(q.workflowId ? [q.workflowId] : [])])];
+  if (wfIds.length === 1) {
     where.push('r.workflow_id = ?');
-    binds.push(q.workflowId);
+    binds.push(wfIds[0]);
+  } else if (wfIds.length > 1) {
+    where.push(`r.workflow_id IN (${wfIds.map(() => '?').join(', ')})`);
+    binds.push(...wfIds);
   }
   if (q.plate === 'missing') where.push(`(r.plate_text IS NULL OR r.plate_text = '')`);
   else if (q.plate === 'unsure') where.push(`r.plate_source = 'ocr' AND COALESCE(r.plate_confidence, 0) < 0.8`);

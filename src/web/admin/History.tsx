@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../shared/api';
 import { formatBangkok, isValidTimeString } from '../../shared/time';
-import type { SetListResponse, SetRow } from '../../shared/types';
+import type { SavedFilter, SetListResponse, SetRow } from '../../shared/types';
 import { DateRangePicker, type DateRange } from './DateRangePicker';
 import { useMe } from './context';
 import { exportSetsToExcel } from './excel';
@@ -22,7 +22,8 @@ export function History() {
   const [status, setStatus] = useState('finalized');
   const [visibility, setVisibility] = useState('normal');
   /** Filters: capture profile ("รูปแบบการถ่าย") and the person who took the set. */
-  const [workflowId, setWorkflowId] = useState('');
+  /** Ticked capture profiles (OR); none ticked = every profile. */
+  const [workflowIds, setWorkflowIds] = useState<string[]>([]);
   const [operatorId, setOperatorId] = useState('');
   const [plateFilter, setPlateFilter] = useState('');
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
@@ -31,6 +32,14 @@ export function History() {
     api<{ profiles: { id: string; name: string }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
     api<{ operators: any[] }>('GET', '/api/admin/operators').then((r) => setOperators(r.operators), () => undefined);
   }, []);
+  /** Tick a new set of profiles; a chosen person outside them is cleared. */
+  function chooseProfiles(ids: string[]) {
+    setWorkflowIds(ids);
+    if (operatorId && ids.length) {
+      const op = operators.find((o) => o.id === operatorId);
+      if (op && !ids.includes(op.workflow_id)) setOperatorId('');
+    }
+  }
   const [pageSize, setPageSize] = useState(20);
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [data, setData] = useState<SetListResponse | null>(null);
@@ -69,7 +78,7 @@ export function History() {
         params.set('endTime', endTime);
       }
       if (q.trim()) params.set('q', q.trim());
-      if (workflowId) params.set('workflowId', workflowId);
+      if (workflowIds.length) params.set('workflowIds', workflowIds.join(','));
       if (operatorId) params.set('operatorId', operatorId);
       if (plateFilter) params.set('plate', plateFilter);
       if (cursor) params.set('cursor', cursor);
@@ -86,7 +95,7 @@ export function History() {
         if (id === reqId.current) setLoading(false);
       }
     },
-    [pageSize, status, visibility, sort, range, startTime, endTime, q, timeError, workflowId, operatorId, plateFilter],
+    [pageSize, status, visibility, sort, range, startTime, endTime, q, timeError, workflowIds, operatorId, plateFilter],
   );
 
   // Any filter change restarts at the first page (debounced for typing).
@@ -114,7 +123,7 @@ export function History() {
         params.set('endTime', endTime);
       }
       if (q.trim()) params.set('q', q.trim());
-      if (workflowId) params.set('workflowId', workflowId);
+      if (workflowIds.length) params.set('workflowIds', workflowIds.join(','));
       if (operatorId) params.set('operatorId', operatorId);
       if (plateFilter) params.set('plate', plateFilter);
       if (cursor) params.set('cursor', cursor);
@@ -157,6 +166,13 @@ export function History() {
         <span className="muted small">1 แถว = 1 ชุดรูปที่สมบูรณ์ · เวลาเป็นเวลาประเทศไทย (Asia/Bangkok)</span>
       </div>
 
+      <SavedFilterBar
+        profiles={profiles}
+        current={workflowIds}
+        canManage={me.can('filters.manage')}
+        onApply={(ids) => chooseProfiles(ids)}
+      />
+
       <section className="card filters" aria-label="ตัวกรอง">
         <div className="field">
           <span>ช่วงวันที่</span>
@@ -175,24 +191,28 @@ export function History() {
           <input className="input" type="search" placeholder="เช่น กข 1234, 1234, SAM1VFKD36, VFKD36, PF-000123, สมชาย" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         {profiles.length > 1 && (
-          <label className="field">
-            <span>รูปแบบการถ่าย</span>
-            <select className="input" value={workflowId} onChange={(e) => { setWorkflowId(e.target.value); setOperatorId(''); }}>
-              <option value="">ทุกรูปแบบ</option>
+          <fieldset className="field profile-checks">
+            <legend>รูปแบบการถ่าย</legend>
+            <div className="check-chips">
               {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
+                <label key={p.id} className={`check-chip${workflowIds.includes(p.id) ? ' is-on' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={workflowIds.includes(p.id)}
+                    onChange={() => chooseProfiles(workflowIds.includes(p.id) ? workflowIds.filter((x) => x !== p.id) : [...workflowIds, p.id])}
+                  />
                   {p.name}
-                </option>
+                </label>
               ))}
-            </select>
-          </label>
+            </div>
+          </fieldset>
         )}
         <label className="field">
           <span>ผู้ถ่าย (ไอดี)</span>
           <select className="input" value={operatorId} onChange={(e) => setOperatorId(e.target.value)}>
             <option value="">ทุกคน</option>
             {operators
-              .filter((o) => !workflowId || o.workflow_id === workflowId)
+              .filter((o) => !workflowIds.length || workflowIds.includes(o.workflow_id))
               .map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.display_name} ({o.username})
@@ -387,6 +407,119 @@ export function History() {
       {viewing && <SetViewer id={viewing} onClose={() => setViewing(null)} onChanged={() => void load('first')} />}
       {details && <SetDetails id={details} onClose={() => setDetails(null)} onChanged={() => void load('first')} />}
     </div>
+  );
+}
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/**
+ * Shared filter cards above the history filters ("คลังสินค้า", "OUTBOUND" …). Everyone with
+ * history access sees and uses the same cards; only filters.manage can add, rename or remove.
+ */
+function SavedFilterBar({
+  profiles,
+  current,
+  canManage,
+  onApply,
+}: {
+  profiles: { id: string; name: string }[];
+  current: string[];
+  canManage: boolean;
+  onApply: (ids: string[]) => void;
+}) {
+  const [filters, setFilters] = useState<SavedFilter[]>([]);
+  /** Inline form: a new card, or renaming an existing one. */
+  const [form, setForm] = useState<{ id?: string; name: string; updateIds: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const reload = useCallback(() => api<{ filters: SavedFilter[] }>('GET', '/api/admin/saved-filters').then((r) => setFilters(r.filters), () => undefined), []);
+  useEffect(() => void reload(), [reload]);
+
+  const live = new Set(profiles.map((p) => p.id));
+  const idsOf = (f: SavedFilter) => f.workflowIds.filter((id) => live.has(id));
+  const active = filters.find((f) => current.length > 0 && sameIds(idsOf(f), current));
+  if (!filters.length && !(canManage && profiles.length > 1)) return null;
+
+  async function save() {
+    if (!form) return;
+    setBusy(true);
+    setErr('');
+    try {
+      if (form.id) await api('PATCH', `/api/admin/saved-filters/${form.id}`, { name: form.name, ...(form.updateIds ? { workflowIds: current } : {}) });
+      else await api('POST', '/api/admin/saved-filters', { name: form.name, workflowIds: current });
+      setForm(null);
+      await reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(f: SavedFilter) {
+    if (!confirm(`ลบการ์ด "${f.name}"? (ชุดรูปไม่ถูกลบ)`)) return;
+    try {
+      await api('DELETE', `/api/admin/saved-filters/${f.id}`);
+      await reload();
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  }
+
+  const profileNames = (f: SavedFilter) => idsOf(f).map((id) => profiles.find((p) => p.id === id)?.name ?? id).join(', ');
+
+  return (
+    <nav className="saved-filters" aria-label="การ์ดตัวกรองที่บันทึกไว้">
+      {filters.map((f) => (
+        <span key={f.id} className={`saved-filter${active?.id === f.id ? ' is-active' : ''}`}>
+          <button
+            type="button"
+            className="saved-filter-main"
+            aria-pressed={active?.id === f.id}
+            title={profileNames(f) || 'ไม่มีรูปแบบที่ใช้อยู่แล้ว'}
+            onClick={() => onApply(active?.id === f.id ? [] : idsOf(f))}
+          >
+            {f.name}
+          </button>
+          {canManage && active?.id === f.id && (
+            <>
+              <button type="button" className="saved-filter-tool" title="แก้ชื่อการ์ด" onClick={() => setForm({ id: f.id, name: f.name, updateIds: false })}>✎</button>
+              <button type="button" className="saved-filter-tool" title="ลบการ์ด" onClick={() => void remove(f)}>✕</button>
+            </>
+          )}
+        </span>
+      ))}
+      {canManage && !form && (
+        <button
+          type="button"
+          className="btn btn-sm saved-filter-add"
+          disabled={!current.length}
+          title={current.length ? 'บันทึกรูปแบบที่ติ๊กอยู่เป็นการ์ด ให้ทุกคนกดใช้ได้' : 'ติ๊กรูปแบบการถ่ายด้านล่างก่อน'}
+          onClick={() => setForm({ name: '', updateIds: false })}
+        >
+          + บันทึกตัวกรองนี้
+        </button>
+      )}
+      {form && (
+        <form
+          className="saved-filter-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <input className="input input-sm" autoFocus maxLength={30} placeholder="ชื่อการ์ด เช่น คลังสินค้า" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          {form.id && current.length > 0 && (
+            <label className="small">
+              <input type="checkbox" checked={form.updateIds} onChange={(e) => setForm({ ...form, updateIds: e.target.checked })} /> ใช้รูปแบบที่ติ๊กอยู่ตอนนี้
+            </label>
+          )}
+          <button className="btn btn-sm btn-primary" disabled={busy || !form.name.trim()}>บันทึก</button>
+          <button type="button" className="btn btn-sm" onClick={() => { setForm(null); setErr(''); }}>ยกเลิก</button>
+          {err && <span className="small text-bad">{err}</span>}
+        </form>
+      )}
+    </nav>
   );
 }
 

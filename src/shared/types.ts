@@ -246,6 +246,14 @@ export interface SetRow {
   barCodeSource?: 'none' | 'ocr' | 'device' | 'manual';
 }
 
+/** A shared history filter card ("การ์ดตัวกรอง"): a named set of capture profiles. */
+export interface SavedFilter {
+  id: string;
+  name: string;
+  workflowIds: string[];
+  sort: number;
+}
+
 export interface SetListResponse {
   rows: SetRow[];
   total: number;
