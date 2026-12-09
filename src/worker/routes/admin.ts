@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { AppBindings, AuthUser } from '../env';
-import type { AppSettings, Role } from '../../shared/types';
+import type { AppSettings, Role, SavedFilter } from '../../shared/types';
 import { ROLES } from '../../shared/types';
 import { buildInterval } from '../../shared/time';
 import { BUILTIN_TRANSLATIONS, TRANSLATION_KEYS } from '../../shared/i18n';
@@ -115,6 +115,38 @@ admin.post('/me/password', async (c) => {
 });
 
 // ---------- Photo set history ----------
+/** A list of capture profile ids (for the multi-profile filter and saved filter cards). */
+function parseWorkflowIds(v: unknown): string[] {
+  if (!Array.isArray(v)) throw badRequest('workflowIds must be a list.');
+  const ids = [...new Set(v.filter((x) => x !== '').map((x) => str(x, 'workflowIds', { max: 40 })))];
+  if (ids.length > 30) throw badRequest('Too many profiles.');
+  return ids;
+}
+
+/** Profile ids for a saved filter: at least one, each must be a live profile. */
+async function validProfileIds(env: AppBindings['Bindings'], v: unknown): Promise<string[]> {
+  const ids = parseWorkflowIds(v);
+  if (!ids.length) throw badRequest('เลือกรูปแบบการถ่ายอย่างน้อย 1 แบบ');
+  const live = new Set((await listProfiles(env)).map((p) => p.id));
+  if (ids.some((id) => !live.has(id))) throw badRequest('ไม่พบรูปแบบการถ่ายบางแบบ');
+  return ids;
+}
+
+async function listSavedFilters(env: AppBindings['Bindings']): Promise<SavedFilter[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT id, name, workflow_ids, sort FROM saved_filters WHERE archived_at IS NULL ORDER BY sort, created_at`,
+  ).all<{ id: string; name: string; workflow_ids: string; sort: number }>();
+  return results.map((r) => ({ id: r.id, name: r.name, workflowIds: safeIds(r.workflow_ids), sort: r.sort }));
+}
+function safeIds(json: string): string[] {
+  try {
+    const v = JSON.parse(json);
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 function parseHistoryQuery(q: Record<string, string>): HistoryQuery {
   const out: HistoryQuery = {};
   if (q.startDate || q.endDate) {
@@ -128,6 +160,7 @@ function parseHistoryQuery(q: Record<string, string>): HistoryQuery {
   }
   if (q.q) out.q = q.q;
   if (q.workflowId) out.workflowId = str(q.workflowId, 'workflowId', { max: 40 });
+  if (q.workflowIds) out.workflowIds = parseWorkflowIds(q.workflowIds.split(','));
   if (q.operatorId) out.operatorId = str(q.operatorId, 'operatorId', { max: 64 });
   if (q.plate) {
     if (!['missing', 'unsure', 'nobar', 'parcelcheck'].includes(q.plate)) throw badRequest('Invalid plate filter.');
@@ -493,6 +526,46 @@ admin.delete('/workflows/:id', requirePermission('config.edit'), async (c) => {
   if ((n?.n ?? 0) > 0) throw badRequest(`ยังมีผู้ใช้ ${n!.n} คนใช้รูปแบบนี้ ย้ายไปรูปแบบอื่นก่อน`);
   await c.env.DB.prepare(`UPDATE workflows SET archived_at = ? WHERE id = ?`).bind(Date.now(), id).run();
   await audit(c.env, c.get('user'), 'workflow_profile.archived', { type: 'workflow', id }, undefined, clientIp(c));
+  return c.json({ ok: true });
+});
+
+// ---------- Saved history filters ("การ์ดตัวกรอง") ----------
+/** Everyone who can open the history sees the same cards; only filters.manage can change them. */
+admin.get('/saved-filters', requirePermission('sets.view'), async (c) => c.json({ filters: await listSavedFilters(c.env) }));
+
+admin.post('/saved-filters', requirePermission('filters.manage'), async (c) => {
+  const body = await readJson<{ name: string; workflowIds: unknown }>(c);
+  const name = str(body.name, 'name', { min: 1, max: 30 });
+  const ids = await validProfileIds(c.env, body.workflowIds);
+  const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(MAX(sort), 0) AS m FROM saved_filters WHERE archived_at IS NULL`).first<{ n: number; m: number }>();
+  if ((n?.n ?? 0) >= 20) throw badRequest('บันทึกการ์ดได้สูงสุด 20 ใบ ลบใบที่ไม่ใช้ก่อน');
+  const id = uuid();
+  const now = Date.now();
+  await c.env.DB.prepare(`INSERT INTO saved_filters (id, name, workflow_ids, sort, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(id, name, JSON.stringify(ids), (n?.m ?? 0) + 1, c.get('user').id, now)
+    .run();
+  await audit(c.env, c.get('user'), 'saved_filter.created', { type: 'saved_filter', id }, { name, workflowIds: ids }, clientIp(c), now);
+  return c.json({ id });
+});
+
+admin.patch('/saved-filters/:id', requirePermission('filters.manage'), async (c) => {
+  const id = c.req.param('id');
+  const body = await readJson<{ name?: string; workflowIds?: unknown }>(c);
+  const row = await c.env.DB.prepare(`SELECT id FROM saved_filters WHERE id = ? AND archived_at IS NULL`).bind(id).first();
+  if (!row) throw notFound('ไม่พบการ์ดตัวกรองนี้');
+  const name = body.name != null ? str(body.name, 'name', { min: 1, max: 30 }) : null;
+  const ids = body.workflowIds != null ? JSON.stringify(await validProfileIds(c.env, body.workflowIds)) : null;
+  await c.env.DB.prepare(`UPDATE saved_filters SET name = COALESCE(?, name), workflow_ids = COALESCE(?, workflow_ids) WHERE id = ?`).bind(name, ids, id).run();
+  await audit(c.env, c.get('user'), 'saved_filter.updated', { type: 'saved_filter', id }, { name, workflowIds: ids && JSON.parse(ids) }, clientIp(c));
+  return c.json({ ok: true });
+});
+
+/** Removing a card only hides it (archived_at); no photo set or Drive file is touched. */
+admin.delete('/saved-filters/:id', requirePermission('filters.manage'), async (c) => {
+  const id = c.req.param('id');
+  const res = await c.env.DB.prepare(`UPDATE saved_filters SET archived_at = ? WHERE id = ? AND archived_at IS NULL`).bind(Date.now(), id).run();
+  if (!res.meta.changes) throw notFound('ไม่พบการ์ดตัวกรองนี้');
+  await audit(c.env, c.get('user'), 'saved_filter.removed', { type: 'saved_filter', id }, undefined, clientIp(c));
   return c.json({ ok: true });
 });
 
