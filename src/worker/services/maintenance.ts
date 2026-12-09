@@ -167,7 +167,7 @@ export async function precreateDateFolders(env: Env, now = Date.now()) {
   // Every capture profile someone uses gets its own <root>/<profile>/<date> folder ahead of time.
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT COALESCE(u.workflow_id, 'default') AS wf FROM users u JOIN workflows w ON w.id = COALESCE(u.workflow_id, 'default')
-     WHERE u.disabled = 0 AND u.deleted_at IS NULL AND u.role != 'reviewer' AND w.archived_at IS NULL`,
+     WHERE u.disabled = 0 AND u.deleted_at IS NULL AND w.archived_at IS NULL`,
   ).all<{ wf: string }>();
   for (const { wf } of results) {
     for (const d of dates) {

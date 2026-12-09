@@ -9,7 +9,7 @@ const ROLE_LABEL: Record<Role, string> = { super_admin: 'ผู้ดูแล�
 const ROLE_HELP: Record<Role, string> = {
   super_admin: 'ทำได้ทุกอย่าง รวมถึงเชื่อม Drive, จัดการพื้นที่, กู้คืนชุดที่ลบ และจัดการผู้ดูแล',
   admin: 'ดูประวัติ, ซ่อน/ลบชุด, แก้ทะเบียน, ตั้งค่าขั้นตอนและภาษา, จัดการผู้ตรวจสอบและพนักงาน',
-  reviewer: 'ดูประวัติ รายละเอียด และส่งออกตามสิทธิ์ที่ผู้ดูแลสูงสุดตั้งไว้ (ค่าเริ่มต้น CSV) ได้อย่างเดียว',
+  reviewer: 'ดูประวัติ รายละเอียด และส่งออกตามสิทธิ์ที่ผู้ดูแลสูงสุดตั้งไว้ (ค่าเริ่มต้น CSV) และถ่ายรูปในแอปภาคสนามได้ แก้/ซ่อน/ลบไม่ได้',
   operator: 'ใช้ได้เฉพาะแอปภาคสนาม เข้าแดชบอร์ดไม่ได้',
 };
 
@@ -27,8 +27,6 @@ export function Members() {
     void load();
     api<{ profiles: { id: string; name: string }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
   }, []);
-  /** Roles that use the field app (and so a capture profile). */
-  const capturing = (role: Role) => role !== 'reviewer';
 
   async function run(fn: () => Promise<any>, ok: (r: any) => string) {
     setMsg(null);
@@ -111,7 +109,7 @@ export function Members() {
               ))}
             </select>
           </label>
-          {profiles.length > 1 && capturing(form.role) && (
+          {profiles.length > 1 && (
             <label className="field">
               <span>รูปแบบการถ่าย</span>
               <select className="input" value={form.workflowId} onChange={(e) => setForm({ ...form, workflowId: e.target.value })}>
@@ -194,9 +192,7 @@ export function Members() {
                     </td>
                     {profiles.length > 1 && (
                       <td>
-                        {!capturing(u.role) ? (
-                          <span className="muted">—</span>
-                        ) : canManage(u.role) ? (
+                        {canManage(u.role) ? (
                           <select
                             className="input input-sm"
                             value={u.workflow_id ?? 'default'}

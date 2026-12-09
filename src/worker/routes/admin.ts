@@ -598,7 +598,7 @@ admin.get('/operators', requirePermission('sets.view'), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT id, display_name || CASE WHEN deleted_at IS NOT NULL THEN ' (ลบแล้ว)' ELSE '' END AS display_name,
        CASE WHEN deleted_at IS NOT NULL THEN '-' ELSE username END AS username, COALESCE(workflow_id, 'default') AS workflow_id FROM users
-     WHERE role IN ('operator', 'admin', 'super_admin')
+     WHERE role IN ('operator', 'reviewer', 'admin', 'super_admin')
        AND (deleted_at IS NULL OR EXISTS (SELECT 1 FROM rounds r WHERE r.operator_id = users.id))
      ORDER BY deleted_at IS NOT NULL, disabled, display_name LIMIT 1000`,
   ).all();
@@ -722,7 +722,7 @@ admin.get('/users', requirePermission('users.manage'), async (c) => {
 
 admin.post('/users', requirePermission('users.manage'), async (c) => {
   const body = await readJson<{ username: string; displayName: string; role: Role; password?: string; workflowId?: string }>(c);
-  const wfId = body.workflowId && body.workflowId !== 'default' && body.role !== 'reviewer' ? body.workflowId : null;
+  const wfId = body.workflowId && body.workflowId !== 'default' ? body.workflowId : null;
   if (wfId && !(await profileExists(c.env, wfId))) throw badRequest('ไม่พบรูปแบบการถ่ายนี้');
   const actor = c.get('user');
   const username = str(body.username, 'username', { min: 3, max: 40 });
