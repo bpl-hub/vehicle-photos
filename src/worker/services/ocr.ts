@@ -1,6 +1,6 @@
 import type { Env } from '../env';
-import type { AppSettings } from '../../shared/types';
-import { extractSlipPlate, extractThaiPlate, normalizePlate, plateCore, plateDigits, extractBarCode, isBarCode, normalizeBarCode, reverseText } from '../../shared/plate';
+import type { AppSettings, OcrKind } from '../../shared/types';
+import { extractSlipPlate, extractThaiPlate, normalizePlate, plateCore, plateDigits, extractBarCode, isBarCode, normalizeBarCode, reverseText, extractParcelNo, isParcelNo, normalizeParcelNo } from '../../shared/plate';
 import { b64, fromB64 } from '../util';
 import type { DriveClient } from '../drive/types';
 import { syncRoundFolderName } from '../drive/folders';
@@ -12,6 +12,8 @@ export interface OcrResult {
   confidence: number | null;
   /** Dispatch-slip bar number ("เลขบาร์รถ"), when the photo shows one. */
   barCode?: string | null;
+  /** Parcel number ("เลขพัสดุ"), when the photo is a parcel label. */
+  parcelNo?: string | null;
 }
 
 /**
@@ -39,9 +41,11 @@ export function stripWatermarkLines(text: string): string {
     .join('\n');
 }
 
-export type OcrKind = 'plate' | 'document';
+export type { OcrKind };
 
 export function resultFromText(raw: string, confidence: number | null, kind: OcrKind = 'plate'): OcrResult {
+  // Parcel labels: only the tracking number is read; addresses and names never become a plate.
+  if (kind === 'parcel') return { raw: raw.slice(0, 2000), plate: null, confidence, parcelNo: extractParcelNo(stripWatermarkLines(raw)) };
   const r = plateFromText(raw, confidence, kind);
   return kind === 'document' ? { ...r, barCode: extractBarCode(stripWatermarkLines(raw)) } : r;
 }
@@ -241,6 +245,12 @@ export async function applyOcrResult(
   now = Date.now(),
   kind: OcrKind = 'plate',
 ) {
+  if (kind === 'parcel') {
+    // A parcel label never touches the plate; it only fills in the parcel number.
+    // ocr_status stays about the plate, so a parcel job never hides a pending plate reading.
+    await applyParcelNo(env, roundId, result.parcelNo ?? null, 'ocr', now);
+    return;
+  }
   const round = await env.DB.prepare(`SELECT plate_text, plate_norm, plate_source, plate_ocr_score FROM rounds WHERE id = ?`).bind(roundId).first<any>();
   if (!round) return;
   // A plate-photo reading this unsure is noise, not a plate: keep it only as raw text for the admin.
@@ -294,4 +304,23 @@ export async function applyBarCode(env: Env, roundId: string, code: string | nul
     .bind(bar || null, bar ? reverseText(bar) : null, bar ? source : 'none', now, roundId)
     .run();
   return (cur.bar_code ?? '') !== bar;
+}
+
+/**
+ * Store the parcel number with the same trust order as the bar number:
+ * manual (typed) > device (barcode decoded on the phone) > ocr (read from the photo).
+ * Returns true when it changed.
+ */
+export async function applyParcelNo(env: Env, roundId: string, code: string | null, source: 'ocr' | 'device' | 'manual', now = Date.now()) {
+  const no = normalizeParcelNo(code);
+  if (source !== 'manual' && !isParcelNo(no)) return false;
+  const rank = { none: 0, ocr: 1, device: 2, manual: 3 } as const;
+  const cur = await env.DB.prepare(`SELECT parcel_no, parcel_no_source FROM rounds WHERE id = ?`).bind(roundId).first<{ parcel_no: string | null; parcel_no_source: keyof typeof rank }>();
+  if (!cur) return false;
+  if (source !== 'manual' && rank[cur.parcel_no_source ?? 'none'] > rank[source]) return false;
+  if ((cur.parcel_no ?? '') === no && cur.parcel_no_source === source) return false;
+  await env.DB.prepare(`UPDATE rounds SET parcel_no = ?, parcel_no_rev = ?, parcel_no_source = ?, updated_at = ? WHERE id = ?`)
+    .bind(no || null, no ? reverseText(no) : null, no ? source : 'none', now, roundId)
+    .run();
+  return (cur.parcel_no ?? '') !== no;
 }

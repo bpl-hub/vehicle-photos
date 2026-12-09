@@ -10,7 +10,7 @@ import { httpTransport } from './transport';
 import { createImaging, readExifTime } from './imaging';
 import { useCamera, useWakeLock, Viewfinder, vibrate } from './camera';
 import { usePresence } from '../shared/presence';
-import { decodeSlipBarcode } from './barcode';
+import { decodeParcelBarcode, decodeSlipBarcode } from './barcode';
 
 type Boot = FieldBootstrap & { mustChangePassword: boolean };
 
@@ -267,8 +267,9 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
       setFlashKey((k) => k + 1);
       const index = s.stepIndex;
       // Slip steps: decode the barcode on the phone (fast, exact; skipped where unsupported).
-      const barCode = stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document' ? await decodeSlipBarcode(blob) : null;
-      await engine.accept(step.id, blob, 'camera', { captureTime, barCode });
+      const parcelNo = step.ocrKind === 'parcel' ? await decodeParcelBarcode(blob) : null;
+      const barCode = step.ocrKind !== 'parcel' && (stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document') ? await decodeSlipBarcode(blob) : null;
+      await engine.accept(step.id, blob, 'camera', { captureTime, barCode, parcelNo });
       setJustShot({ stepId: step.id, index });
     } catch {
       cameraInput.current?.click(); // camera hiccup: fall back to the phone's camera app
@@ -294,8 +295,9 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
     const captureTime = source === 'camera' ? Date.now() : null;
     try {
       const exifTime = source === 'upload' ? await readExifTime(file) : null;
-      const barCode = stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document' ? await decodeSlipBarcode(file) : null;
-      await engine.accept(step.id, file, source, { captureTime, exifTime, barCode });
+      const parcelNo = step.ocrKind === 'parcel' ? await decodeParcelBarcode(file) : null;
+      const barCode = step.ocrKind !== 'parcel' && (stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document') ? await decodeSlipBarcode(file) : null;
+      await engine.accept(step.id, file, source, { captureTime, exifTime, barCode, parcelNo });
     } catch (err) {
       setNotice((err as Error).message === 'upload_not_allowed' ? t('upload_not_allowed') : t('error_generic'));
     }

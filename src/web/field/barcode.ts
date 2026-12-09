@@ -3,6 +3,8 @@
  * BarcodeDetector). Free, offline and exact; on phones without it (e.g. iPhone) this returns
  * null and the bar number is read from the photo text on the server / office computer instead.
  */
+import { isParcelNo } from '../../shared/plate';
+
 const BAR = /^[A-Z]{3}[0-9][A-Z0-9]{5,7}$/;
 
 type Detector = { detect(src: ImageBitmapSource): Promise<{ rawValue: string; format: string }[]> };
@@ -23,13 +25,22 @@ async function getDetector(): Promise<Detector | null> {
 }
 
 export async function decodeSlipBarcode(blob: Blob, timeoutMs = 800): Promise<string | null> {
+  return decodeFirst(blob, (v) => BAR.test(v), timeoutMs);
+}
+
+/** Parcel-label barcode → tracking number ("เลขพัสดุ"), on phones that support it. */
+export async function decodeParcelBarcode(blob: Blob, timeoutMs = 800): Promise<string | null> {
+  return decodeFirst(blob, (v) => isParcelNo(v), timeoutMs);
+}
+
+async function decodeFirst(blob: Blob, accept: (v: string) => boolean, timeoutMs: number): Promise<string | null> {
   const d = await getDetector();
   if (!d) return null;
   const work = (async () => {
     const bmp = await createImageBitmap(blob);
     try {
       const codes = await d.detect(bmp);
-      const hit = codes.map((c) => (c.rawValue || '').trim().toUpperCase()).find((v) => BAR.test(v));
+      const hit = codes.map((c) => (c.rawValue || '').trim().toUpperCase()).find(accept);
       return hit ?? null;
     } finally {
       bmp.close();

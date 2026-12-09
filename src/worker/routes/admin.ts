@@ -36,8 +36,8 @@ import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/ca
 import { audit } from '../services/audit';
 import { processJobs } from '../services/maintenance';
 import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound, trashSelected } from '../services/drivetrash';
-import { applyBarCode, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
-import { normalizeBarCode } from '../../shared/plate';
+import { applyBarCode, applyParcelNo, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
+import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
 import { buildAuthUrl, clearToken, exchangeCode, loadToken, oauthRedirectUri, saveToken } from '../drive/google';
@@ -280,6 +280,17 @@ admin.put('/sets/:id/barcode', requirePermission('sets.editPlate'), async (c) =>
     }
   }
   return c.json({ ok: true, barCode: clean || null, folder });
+});
+
+admin.put('/sets/:id/parcel', requirePermission('sets.editPlate'), async (c) => {
+  const { parcelNo } = await readJson<{ parcelNo: string }>(c);
+  const id = c.req.param('id');
+  const r = await loadVisibleSet(c.env, c.get('user'), id);
+  const clean = normalizeParcelNo(String(parcelNo ?? ''));
+  if (String(parcelNo ?? '').trim() && !clean) throw badRequest('เลขพัสดุใช้ได้เฉพาะตัวอักษรอังกฤษและตัวเลข');
+  await applyParcelNo(c.env, id, clean, 'manual');
+  await audit(c.env, c.get('user'), 'set.parcel_corrected', { type: 'set', id }, { from: r.parcel_no ?? null, to: clean || null }, clientIp(c));
+  return c.json({ ok: true, parcelNo: clean || null });
 });
 
 admin.put('/sets/:id/plate', requirePermission('sets.editPlate'), async (c) => {

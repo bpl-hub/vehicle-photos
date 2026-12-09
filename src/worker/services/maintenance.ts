@@ -44,7 +44,10 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
     const round = await env.DB.prepare(`SELECT * FROM rounds WHERE id = ?`).bind(job.ref_id).first<any>();
     if (!round) return;
     const { imageId, force, kind = 'plate' } = JSON.parse(job.payload ?? '{}') as { imageId: string; force?: boolean; kind?: OcrKind };
-    if (settings.ocrProvider === 'none' || (round.plate_source === 'manual' && !force)) {
+    if (kind === 'parcel') {
+      // Parcel labels: ocr_status is about the plate, so it is left alone here.
+      if (settings.ocrProvider === 'none' || (['manual', 'device'].includes(round.parcel_no_source) && !force)) return;
+    } else if (settings.ocrProvider === 'none' || (round.plate_source === 'manual' && !force)) {
       await env.DB.prepare(`UPDATE rounds SET ocr_status = 'skipped' WHERE id = ?`).bind(round.id).run();
       return;
     }
@@ -60,7 +63,7 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
       const status = route === 'local' ? 'local' : 'wait_quota';
       await env.DB.batch([
         env.DB.prepare(`UPDATE jobs SET status = ?, agent_id = NULL, next_run_at = ?, updated_at = ? WHERE id = ?`).bind(status, now, now, job.id),
-        env.DB.prepare(`UPDATE rounds SET ocr_status = ? WHERE id = ?`).bind(route === 'local' ? 'waiting_local' : 'waiting_quota', round.id),
+        ...(kind === 'parcel' ? [] : [env.DB.prepare(`UPDATE rounds SET ocr_status = ? WHERE id = ?`).bind(route === 'local' ? 'waiting_local' : 'waiting_quota', round.id)]),
       ]);
       return 'deferred';
     }
@@ -78,13 +81,14 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
         });
       } else {
         result = await aiForThai(env, await (await ocrImageResponse(env, drive, img)).arrayBuffer());
-        if (kind === 'document') result = resultFromText(result.raw, result.confidence, 'document');
+        // AI for Thai is a plate reader; slips and parcel labels are parsed from its raw text.
+        if (kind !== 'plate') result = resultFromText(result.raw, result.confidence, kind);
       }
     } catch (e) {
-      if (job.attempts >= 3) await env.DB.prepare(`UPDATE rounds SET ocr_status = 'failed' WHERE id = ?`).bind(round.id).run();
+      if (job.attempts >= 3 && kind !== 'parcel') await env.DB.prepare(`UPDATE rounds SET ocr_status = 'failed' WHERE id = ?`).bind(round.id).run();
       throw e;
     }
-    await applyOcrResult(env, drive, round.id, result, `${route === 'vision' ? 'ocr:google_vision' : 'ocr:aiforthai'}${kind === 'document' ? ':slip' : ''}`, Date.now(), kind);
+    await applyOcrResult(env, drive, round.id, result, `${route === 'vision' ? 'ocr:google_vision' : 'ocr:aiforthai'}${kind === 'document' ? ':slip' : kind === 'parcel' ? ':parcel' : ''}`, Date.now(), kind);
     return;
   }
 }

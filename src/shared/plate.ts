@@ -218,3 +218,45 @@ export function extractBarCode(raw: string | null | undefined): string | null {
 export function reverseText(s: string): string {
   return [...s].reverse().join('');
 }
+
+/**
+ * Parcel / tracking number on a shipping label ("เลขพัสดุ"), e.g. TH47014ZZ3K93C (Flash),
+ * EF123456789TH (Thai Post), 820012345678 (J&T): 10–22 letters/digits with at least 6 digits.
+ * Phone numbers, dates and the dispatch-slip bar number are not parcel numbers.
+ */
+export function normalizeParcelNo(text: string | null | undefined): string {
+  return (text ?? '').normalize('NFC').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 30);
+}
+
+export function isParcelNo(code: string): boolean {
+  if (!/^[A-Z0-9]{10,22}$/.test(code)) return false;
+  if ((code.match(/[0-9]/g) ?? []).length < 6) return false;
+  if (/^(0[0-9]{9}|66[0-9]{9})$/.test(code)) return false; // phone number
+  if (/^(19|20)[0-9]{6}$/.test(code.slice(0, 8)) && /^[0-9]+$/.test(code) && code.length <= 14) return false; // date/time stamp
+  if (isBarCode(code)) return false;
+  return true;
+}
+
+/** How typical a parcel number looks; higher = preferred when a label shows several IDs. */
+function parcelScore(code: string): number {
+  if (/^[A-Z]{2}[0-9]{9}TH$/.test(code)) return 4; // Thai Post (S10)
+  if (/^TH[0-9A-Z]{8,18}$/.test(code)) return 3; // Flash, SPX, …
+  if (/[A-Z]/.test(code) && /[0-9]/.test(code)) return 2;
+  return 1;
+}
+
+/** Find the parcel number in OCR text (also when OCR split it with spaces, e.g. "TH 4701 4ZZ3 K93C"). */
+export function extractParcelNo(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const text = raw.normalize('NFC').toUpperCase();
+  const found = new Set<string>();
+  for (const m of text.matchAll(/[A-Z0-9]{10,22}/g)) if (isParcelNo(m[0])) found.add(m[0]);
+  for (const line of text.split(/\r?\n/)) {
+    // Spaced or dashed groups on one line: "TH 4701 4ZZ3 K93C".
+    for (const m of line.matchAll(/[A-Z0-9]+(?:[ -][A-Z0-9]+)+/g)) {
+      const compact = m[0].replace(/[ -]/g, '');
+      if (isParcelNo(compact)) found.add(compact);
+    }
+  }
+  return [...found].sort((a, b) => parcelScore(b) - parcelScore(a) || b.length - a.length)[0] ?? null;
+}

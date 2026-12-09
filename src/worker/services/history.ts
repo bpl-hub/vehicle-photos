@@ -1,7 +1,7 @@
 import type { AuthUser, Env } from '../env';
 import type { AppSettings, SetListResponse, SetRow } from '../../shared/types';
 import { addDays, bangkokDate } from '../../shared/time';
-import { normalizeBarCode, normalizePlate, reverseText } from '../../shared/plate';
+import { normalizeBarCode, normalizeParcelNo, normalizePlate, reverseText } from '../../shared/plate';
 import { can } from '../auth/permissions';
 import { badRequest, forbidden } from '../util';
 import type { DriveClient } from '../drive/types';
@@ -113,6 +113,13 @@ export function buildWhere(user: AuthUser, q: HistoryQuery): { sql: string; bind
       const rev = reverseText(bar);
       binds.push(bar, bar + '\uffff', rev, rev + '\uffff');
     }
+    // Parcel number ("TH47014ZZ3K93C"): starts-with or ends-with, both on indexes.
+    const parcel = normalizeParcelNo(text);
+    if (parcel.length >= 4) {
+      ors.push('(r.parcel_no >= ? AND r.parcel_no < ?)', '(r.parcel_no_rev >= ? AND r.parcel_no_rev < ?)');
+      const rev = reverseText(parcel);
+      binds.push(parcel, parcel + '\uffff', rev, rev + '\uffff');
+    }
     ors.push(
       `r.operator_id IN (SELECT id FROM users WHERE username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')`,
     );
@@ -217,6 +224,8 @@ export function toSetRow(r: any, settings: AppSettings, drive: Pick<DriveClient,
     plateConfidence: r.plate_source === 'ocr' ? (r.plate_confidence ?? null) : null,
     barCode: r.bar_code ?? null,
     barCodeSource: r.bar_code_source ?? 'none',
+    parcelNo: r.parcel_no ?? null,
+    parcelNoSource: r.parcel_no_source ?? 'none',
     imagesAllowed: !r.drive_trashed_at && (isRecent(r.op_date, settings, now) || settings.imageDisplayMode === 'cache'),
   };
 }

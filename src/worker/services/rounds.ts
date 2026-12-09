@@ -1,4 +1,4 @@
-import { applyBarCode } from './ocr';
+import { applyBarCode, applyParcelNo } from './ocr';
 import type { AuthUser, Env } from '../env';
 import type {
   BeginImageRequest,
@@ -282,8 +282,15 @@ export async function completeImage(
   if (after.active && input.barCode && (await applyBarCode(env, round.id, String(input.barCode), 'device', now))) {
     await enqueueStmt(env, 'rename_folder', round.id, null, now).run();
   }
+  if (after.active && input.parcelNo) await applyParcelNo(env, round.id, String(input.parcelNo), 'device', now);
   if (!after.active) {
     await enqueueStmt(env, 'move_replaced', imageId, null, now).run();
+  } else if (step?.ocr && step.ocrKind === 'parcel') {
+    // Parcel label: read only while no better parcel number is known (typed by hand / decoded on the phone).
+    const cur = await env.DB.prepare(`SELECT parcel_no_source FROM rounds WHERE id = ?`).bind(round.id).first<{ parcel_no_source: string }>();
+    if (settings.ocrProvider !== 'none' && (cur?.parcel_no_source ?? 'none') !== 'manual' && cur?.parcel_no_source !== 'device') {
+      await enqueueStmt(env, 'ocr', round.id, { imageId, kind: 'parcel' }, now).run();
+    }
   } else if (step?.ocr && settings.ocrProvider !== 'none' && round.plate_source !== 'manual') {
     await env.DB.batch([
       enqueueStmt(env, 'ocr', round.id, { imageId, kind: step.ocrKind ?? 'plate' }, now),

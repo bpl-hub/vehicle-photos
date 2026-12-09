@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import type { AppSettings, Language, WorkflowStep, WorkflowVersion } from '../../shared/types';
 import { FieldPreview } from './Preview';
-import { STEP_IMAGE_EDGES, stepImageEdge } from '../../shared/types';
+import { STEP_IMAGE_EDGES, stepImageEdge, type OcrKind } from '../../shared/types';
 
 /** Rough JPEG size of a watermarked photo per long edge (q 0.82). */
 const EDGE_MB: Record<number, string> = { 640: '0.1', 800: '0.15', 960: '0.2', 1280: '0.35', 1600: '0.5', 1920: '0.7', 2048: '0.8' };
@@ -183,14 +183,15 @@ export function WorkflowConfig() {
                       <input type="checkbox" checked={s.allowUpload} onChange={(e) => update(i, { allowUpload: e.target.checked })} /> อนุญาตให้อัปโหลดไฟล์
                     </label>
                     <label className="checkbox">
-                      <input type="checkbox" checked={s.ocr} onChange={(e) => update(i, { ocr: e.target.checked, ocrKind: s.ocrKind ?? 'plate' })} /> อ่านป้ายทะเบียน (OCR)
+                      <input type="checkbox" checked={s.ocr} onChange={(e) => update(i, { ocr: e.target.checked, ocrKind: s.ocrKind ?? 'plate' })} /> อ่านข้อความในรูป (OCR)
                     </label>
                     {s.ocr && (
                       <label className="field-inline small">
                         รูปนี้คือ
-                        <select className="input input-sm" value={s.ocrKind ?? 'plate'} onChange={(e) => update(i, { ocrKind: e.target.value as 'plate' | 'document' })}>
+                        <select className="input input-sm" value={s.ocrKind ?? 'plate'} onChange={(e) => update(i, { ocrKind: e.target.value as OcrKind })}>
                           <option value="plate">ป้ายทะเบียนรถ</option>
                           <option value="document">เอกสาร/ใบบาร์รถ ที่พิมพ์ทะเบียน เช่น บร7865(เพชรบุรี)</option>
+                          <option value="parcel">ใบปะหน้าพัสดุ / ป้ายเลขพัสดุ เช่น TH47014ZZ3K93C</option>
                         </select>
                       </label>
                     )}

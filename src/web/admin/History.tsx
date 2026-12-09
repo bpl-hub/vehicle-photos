@@ -171,8 +171,8 @@ export function History() {
           <input className="input" type="time" step={1} value={endTime} onChange={(e) => setEndTime(e.target.value.length === 5 ? e.target.value + ':00' : e.target.value)} disabled={!range} />
         </label>
         <label className="field grow">
-          <span>ค้นหาทะเบียน เลขบาร์ ผู้ถ่าย หรือรหัสชุด</span>
-          <input className="input" type="search" placeholder="เช่น กข 1234, 1234, SAM1VFKD36, VFKD36, PF-000123, สมชาย" value={q} onChange={(e) => setQ(e.target.value)} />
+          <span>ค้นหาทะเบียน เลขบาร์ เลขพัสดุ ผู้ถ่าย หรือรหัสชุด</span>
+          <input className="input" type="search" placeholder="เช่น กข 1234, 1234, SAM1VFKD36, VFKD36, TH4701…, PF-000123, สมชาย" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         {profiles.length > 1 && (
           <label className="field">
@@ -361,6 +361,7 @@ export function History() {
                   onDelete={me.can('sets.remove') ? () => setDeleting([r.id]) : undefined}
                   profileName={profiles.length > 1 ? profiles.find((p) => p.id === r.workflowId)?.name : undefined}
                   canEditPlate={me.can('sets.editPlate')}
+                  onParcelSaved={(parcelNo) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none' } : x)) } : d))}
                   onBarSaved={(barCode) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, barCode, barCodeSource: barCode ? 'manual' : 'none' } : x)) } : d))}
                   onPlateSaved={(plate) =>
                     setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, plate, plateDisplay: plate || x.plateDisplay, plateSource: plate ? 'manual' : 'none', plateConfidence: null } : x)) } : d))
@@ -413,6 +414,7 @@ function Row({
   canEditPlate,
   onPlateSaved,
   onBarSaved,
+  onParcelSaved,
 }: {
   r: SetRow;
   checked: boolean;
@@ -424,6 +426,7 @@ function Row({
   canEditPlate?: boolean;
   onPlateSaved?: (plate: string | null) => void;
   onBarSaved?: (bar: string | null) => void;
+  onParcelSaved?: (parcelNo: string | null) => void;
 }) {
   const complete = r.activeCount >= r.requiredCount;
   return (
@@ -449,6 +452,16 @@ function Row({
             <span className="mono">{r.barCode ?? '—'}</span>
           )}
         </div>
+        {r.parcelNo && (
+          <div className="bar-line small">
+            <span className="muted">พัสดุ </span>
+            {canEditPlate && r.status !== 'open' ? (
+              <PlateEdit kind="parcel" setId={r.id} plate={r.parcelNo} placeholder="—" onSaved={(p) => onParcelSaved?.(p)} />
+            ) : (
+              <span className="mono">{r.parcelNo}</span>
+            )}
+          </div>
+        )}
         {r.plateSource === 'manual' && <span className="pill pill-info tiny" title="แก้ไขโดยผู้ดูแล">แก้ไขแล้ว</span>}
         {r.plateSource === 'ocr' && r.plateConfidence != null && (
           <span
@@ -550,6 +563,17 @@ function SetViewer({ id, onClose, onChanged }: { id: string; onClose: () => void
             kind="bar"
             setId={id}
             plate={d.set.barCode ?? null}
+            placeholder="ยังไม่มี"
+            onSaved={() => {
+              reload();
+              onChanged?.();
+            }}
+          />
+          <span className="small muted">เลขพัสดุ</span>
+          <PlateEdit
+            kind="parcel"
+            setId={id}
+            plate={d.set.parcelNo ?? null}
             placeholder="ยังไม่มี"
             onSaved={() => {
               reload();
@@ -1004,8 +1028,8 @@ function PlateEdit({
   placeholder: string;
   startEditing?: boolean;
   onSaved: (plate: string | null) => void;
-  /** 'plate' = ทะเบียน, 'bar' = เลขบาร์รถ */
-  kind?: 'plate' | 'bar';
+  /** 'plate' = ทะเบียน, 'bar' = เลขบาร์รถ, 'parcel' = เลขพัสดุ */
+  kind?: 'plate' | 'bar' | 'parcel';
 }) {
   const [editing, setEditing] = useState(!!startEditing);
   const [value, setValue] = useState(plate ?? '');
@@ -1018,7 +1042,11 @@ function PlateEdit({
     setBusy(true);
     setErr('');
     try {
-      if (kind === 'bar') {
+      if (kind === 'parcel') {
+        const r = await api<{ parcelNo: string | null }>('PUT', `/api/admin/sets/${setId}/parcel`, { parcelNo: v });
+        setEditing(false);
+        onSaved(r.parcelNo);
+      } else if (kind === 'bar') {
         const r = await api<{ barCode: string | null }>('PUT', `/api/admin/sets/${setId}/barcode`, { barCode: v });
         setEditing(false);
         onSaved(r.barCode);
@@ -1035,8 +1063,8 @@ function PlateEdit({
   }
   if (!editing) {
     return (
-      <button type="button" className={`plate-edit-view ${kind === 'bar' ? 'is-bar' : ''}`} onClick={() => setEditing(true)} title={kind === 'bar' ? 'คลิกเพื่อแก้เลขบาร์รถ' : 'คลิกเพื่อแก้ทะเบียน'}>
-        {plate ? kind === 'bar' ? <span className="mono">{plate}</span> : <strong>{plate}</strong> : <span className="muted">{placeholder}</span>}
+      <button type="button" className={`plate-edit-view ${kind !== 'plate' ? 'is-bar' : ''}`} onClick={() => setEditing(true)} title={kind === 'parcel' ? 'คลิกเพื่อแก้เลขพัสดุ' : kind === 'bar' ? 'คลิกเพื่อแก้เลขบาร์รถ' : 'คลิกเพื่อแก้ทะเบียน'}>
+        {plate ? kind !== 'plate' ? <span className="mono">{plate}</span> : <strong>{plate}</strong> : <span className="muted">{placeholder}</span>}
         <span className="plate-edit-pen" aria-hidden>✏️</span>
       </button>
     );
@@ -1047,9 +1075,9 @@ function PlateEdit({
         className="input input-sm"
         value={value}
         autoFocus
-        maxLength={kind === 'bar' ? 20 : 60}
-        placeholder={kind === 'bar' ? 'เช่น SAM1VFKD36' : 'เช่น บร 7865 (เพชรบุรี)'}
-        aria-label={kind === 'bar' ? 'เลขบาร์รถ' : 'ทะเบียน'}
+        maxLength={kind === 'bar' ? 20 : kind === 'parcel' ? 30 : 60}
+        placeholder={kind === 'parcel' ? 'เช่น TH47014ZZ3K93C' : kind === 'bar' ? 'เช่น SAM1VFKD36' : 'เช่น บร 7865 (เพชรบุรี)'}
+        aria-label={kind === 'parcel' ? 'เลขพัสดุ' : kind === 'bar' ? 'เลขบาร์รถ' : 'ทะเบียน'}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') void save();

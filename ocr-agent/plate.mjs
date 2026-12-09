@@ -837,3 +837,39 @@ export async function shutdown() {
   if (engWorkerPromise) await (await engWorkerPromise).terminate();
   if (digitWorkerPromise) await (await digitWorkerPromise).terminate();
 }
+
+/**
+ * Parcel / tracking number ("เลขพัสดุ") on a shipping label. Same rules as the server
+ * (src/shared/plate.ts extractParcelNo): 10–22 letters/digits with at least 6 digits,
+ * not a phone number, a date or a dispatch-slip bar number; TH… / Thai Post preferred.
+ */
+const isParcel = (c) =>
+  /^[A-Z0-9]{10,22}$/.test(c) && (c.match(/[0-9]/g) ?? []).length >= 6 && !/^(0[0-9]{9}|66[0-9]{9})$/.test(c) &&
+  !(/^(19|20)[0-9]{6}$/.test(c.slice(0, 8)) && /^[0-9]+$/.test(c) && c.length <= 14) && !isBar(c);
+const parcelScore = (c) => (/^[A-Z]{2}[0-9]{9}TH$/.test(c) ? 4 : /^TH[0-9A-Z]{8,18}$/.test(c) ? 3 : /[A-Z]/.test(c) && /[0-9]/.test(c) ? 2 : 1);
+
+export function parseParcelNo(text) {
+  const t = (text || '').toUpperCase();
+  const found = new Set([...t.matchAll(/[A-Z0-9]{10,22}/g)].map((m) => m[0]).filter(isParcel));
+  for (const line of t.split(/\r?\n/)) for (const m of line.matchAll(/[A-Z0-9]+(?:[ -][A-Z0-9]+)+/g)) { const c = m[0].replace(/[ -]/g, ''); if (isParcel(c)) found.add(c); }
+  return [...found].sort((a, b) => parcelScore(b) - parcelScore(a) || b.length - a.length)[0] ?? null;
+}
+
+/** Read the parcel label: English model, each rotation until a parcel number is found. */
+export async function readParcel(buffer) {
+  const t0 = Date.now();
+  const w = await getEngWorker();
+  const raw = await sharp(buffer).rotate().resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+  const grey = await sharp(raw).grayscale().normalize().png().toBuffer();
+  const tries = [[raw, 0], [grey, 0], [raw, 90], [raw, 270], [raw, 180]];
+  await w.setParameters({ tessedit_pageseg_mode: PSM.AUTO, user_defined_dpi: '300' });
+  let text = '';
+  let confidence = 0;
+  for (const [img, rot] of tries) {
+    const { data } = await w.recognize(rot ? await sharp(img).rotate(rot).toBuffer() : img);
+    const parcelNo = parseParcelNo(data.text);
+    if (parcelNo) return { text: data.text, plate: null, parcelNo, confidence: Math.max(0, Math.min(1, (data.confidence ?? 0) / 100)), timings: { totalMs: Date.now() - t0 } };
+    if (!text) { text = data.text; confidence = (data.confidence ?? 0) / 100; }
+  }
+  return { text, plate: null, parcelNo: null, confidence, timings: { totalMs: Date.now() - t0 } };
+}
