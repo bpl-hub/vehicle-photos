@@ -12,7 +12,10 @@ export const PERMISSIONS = {
   'sets.remove': ['super_admin', 'admin'],
   'sets.restore': ['super_admin'],
   'sets.editPlate': ['super_admin', 'admin'],
+  /** Base right to export. Which file kinds and how many per day: services/exports.ts (Super Admin settings). */
   'sets.export': ['super_admin', 'admin', 'reviewer'],
+  /** Edit export rights/quotas and per-member export quotas. */
+  'export.manage': ['super_admin'],
   'config.edit': ['super_admin', 'admin'],
   'users.manage': ['super_admin', 'admin'],
   'drive.manage': ['super_admin'],

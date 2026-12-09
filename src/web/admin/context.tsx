@@ -1,12 +1,15 @@
 import { createContext, useContext } from 'react';
 import type { Role } from '../../shared/types';
+import type { ExportStatus } from '../../shared/exports';
 
 export interface Me {
   user: { id: string; username: string; displayName: string; role: Role; mustChangePassword: boolean };
   permissions: string[];
   manageableRoles: Role[];
   demo: boolean;
-  settings: { defaultLanguage: string; exportMaxSets: number; unknownPlateLabel: string };
+  settings: { defaultLanguage: string; unknownPlateLabel: string };
+  /** What this member may export today (null = no export right). */
+  export: ExportStatus | null;
   today: string;
   /** UI hint only. Every action is authorised again on the server. */
   can: (perm: string) => boolean;

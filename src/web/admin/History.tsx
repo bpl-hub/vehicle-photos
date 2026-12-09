@@ -4,7 +4,8 @@ import { formatBangkok, isValidTimeString } from '../../shared/time';
 import type { SavedFilter, SetListResponse, SetRow } from '../../shared/types';
 import { DateRangePicker, type DateRange } from './DateRangePicker';
 import { useMe } from './context';
-import { exportSetsToExcel } from './excel';
+import { exportSets } from './exports';
+import { EXPORT_FORMAT_LABELS, type ExportFormat, type ExportStatus } from '../../shared/exports';
 import { ocrSourceLabel } from './OcrPage';
 
 type Dir = 'first' | 'next' | 'prev' | 'last';
@@ -54,7 +55,19 @@ export function History() {
   const [rereading, setRereading] = useState<string[] | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [details, setDetails] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<{ done: number; total: number; ctrl: AbortController } | null>(null);
+  const [exporting, setExporting] = useState<{ format: ExportFormat; done: number; total: number; ctrl: AbortController } | null>(null);
+  const [exportMenu, setExportMenu] = useState(false);
+  const [exportInfo, setExportInfo] = useState<ExportStatus | null>(me.export);
+  const [exportNote, setExportNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // Close the export menu on any click outside it.
+  useEffect(() => {
+    if (!exportMenu) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest?.('.menu-wrap')) setExportMenu(false);
+    };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [exportMenu]);
   const reqId = useRef(0);
 
   const timeError =
@@ -111,7 +124,7 @@ export function History() {
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
 
   /** IDs of every set matching the current filter (paged through the API, at most 500). */
-  async function allIdsForFilter() {
+  async function allIdsForFilter(limit = 500) {
     const ids: string[] = [];
     let cursor: string | null = null;
     do {
@@ -130,19 +143,39 @@ export function History() {
       const res: SetListResponse = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
       ids.push(...res.rows.map((r) => r.id));
       cursor = res.nextCursor;
-    } while (cursor && ids.length < 500);
-    return ids.slice(0, 500);
+    } while (cursor && ids.length < limit);
+    return ids.slice(0, limit);
   }
 
-  async function runExport() {
+  async function runExport(format: ExportFormat) {
+    setExportMenu(false);
+    setExportNote(null);
     const ctrl = new AbortController();
-    setExporting({ done: 0, total: 0, ctrl });
+    setExporting({ format, done: 0, total: 0, ctrl });
+    const names = Object.fromEntries(profiles.map((p) => [p.id, p.name]));
     try {
-      await exportSetsToExcel([...selected], (done, total) => setExporting({ done, total, ctrl }), ctrl.signal);
+      const r = await exportSets(format, [...selected], names, (done, total) => setExporting({ format, done, total, ctrl }), ctrl.signal);
+      setExportNote({ ok: r.skipped === 0, text: r.skipped ? `เสร็จแล้ว · ข้าม ${r.skipped} รูปที่ดึงไม่ได้ (บอกไว้ท้ายไฟล์ด้วย)` : 'ส่งออกเสร็จแล้ว' });
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') alert(`ส่งออกไม่สำเร็จ: ${(e as Error).message}`);
+      if ((e as Error).name !== 'AbortError') setExportNote({ ok: false, text: `ส่งออกไม่สำเร็จ: ${(e as Error).message}` });
     } finally {
       setExporting(null);
+      api<ExportStatus>('GET', '/api/admin/exports/status').then(setExportInfo, () => undefined);
+    }
+  }
+
+  /** Tick every set matching the filter, up to the largest export this member may make. */
+  async function selectAllForFilter() {
+    setExportMenu(false);
+    if (!exportInfo) return;
+    setCollecting(true);
+    try {
+      const max = Math.max(...exportInfo.formats.map((f) => exportInfo.maxSets[f]));
+      setSelected(new Set(await allIdsForFilter(max)));
+    } catch (e) {
+      alert((e as Error).message);
+    } finally {
+      setCollecting(false);
     }
   }
 
@@ -263,10 +296,34 @@ export function History() {
             {loading ? <span className="spinner" /> : total === 0 ? 'ไม่พบรายการ' : `แสดง ${offset + 1}–${offset + rows.length} จาก ${total.toLocaleString()} ชุด`}
           </span>
           <span style={{ flex: 1 }} />
-          {me.can('sets.export') && (
-            <button className="btn btn-sm" disabled={selected.size === 0 || !!exporting || selected.size > me.settings.exportMaxSets} onClick={() => void runExport()} title={`ได้สูงสุด ${me.settings.exportMaxSets} ชุดต่อครั้ง`}>
-              ⬇ ส่งออก Excel {selected.size ? `(${selected.size} ชุด)` : ''}
-            </button>
+          {me.can('sets.export') && exportInfo && exportInfo.formats.length > 0 && (
+            <>
+              <span className="pill pill-ok small" title={`ส่งออกได้วันละ ${exportInfo.perDay} ครั้ง · รีเซ็ตเที่ยงคืน`}>เหลือวันนี้ {exportInfo.remainingToday} ครั้ง</span>
+              <span className="menu-wrap">
+                <button className="btn btn-sm" disabled={!!exporting || collecting} aria-haspopup="menu" aria-expanded={exportMenu} onClick={() => setExportMenu((v) => !v)}>
+                  ⬇ ส่งออก {selected.size ? `(${selected.size} ชุด)` : ''} ▾
+                </button>
+                {exportMenu && (
+                  <div className="menu" role="menu">
+                    {exportInfo.formats.map((f) => {
+                      const max = exportInfo.maxSets[f];
+                      const why =
+                        exportInfo.remainingToday <= 0 ? 'วันนี้ครบแล้ว' : selected.size === 0 ? 'ติ๊กเลือกชุดก่อน' : selected.size > max ? `เลือกเกิน ${max} ชุด` : '';
+                      return (
+                        <button key={f} role="menuitem" className="menu-item" disabled={!!why} onClick={() => void runExport(f)}>
+                          {EXPORT_FORMAT_LABELS[f]} <span className="muted small">({why || `≤${max} ชุด`}{f === 'pdf' ? ' · แนะนำทำบนคอม' : f === 'csv' ? ' · ไม่นับรูป' : ''})</span>
+                        </button>
+                      );
+                    })}
+                    <hr />
+                    <button role="menuitem" className="menu-item" disabled={total === 0 || !!timeError} onClick={() => void selectAllForFilter()}>
+                      ☑ เลือกทั้งหมดตามตัวกรอง ({total.toLocaleString()} ชุด
+                      {total > Math.max(...exportInfo.formats.map((f) => exportInfo.maxSets[f])) ? ` → ได้ ${Math.max(...exportInfo.formats.map((f) => exportInfo.maxSets[f]))} ชุดแรก` : ''})
+                    </button>
+                  </div>
+                )}
+              </span>
+            </>
           )}
           {me.can('sets.editPlate') && (
             <button
@@ -330,11 +387,12 @@ export function History() {
         </div>
         {exporting && (
           <div className="banner banner-ok export-progress">
-            กำลังสร้างไฟล์ Excel… {exporting.done}/{exporting.total || '…'} รูป
+            กำลังสร้าง{exporting.format === 'pdf' ? ' PDF' : exporting.format === 'csv' ? ' CSV' : 'ไฟล์ Excel'}… {exporting.done}/{exporting.total || '…'} รูป
             <progress max={exporting.total || 1} value={exporting.done} />
             <button className="btn btn-sm" onClick={() => exporting.ctrl.abort()}>ยกเลิก</button>
           </div>
         )}
+        {exportNote && <p className={`banner ${exportNote.ok ? 'banner-ok' : 'banner-warn'}`} role="status">{exportNote.text}</p>}
         {error && <p className="banner banner-bad">{error}</p>}
         <div className="table-scroll">
           <table className="table">

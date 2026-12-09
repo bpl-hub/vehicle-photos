@@ -3,12 +3,13 @@ import { api } from '../shared/api';
 import { formatBangkok } from '../../shared/time';
 import type { Role } from '../../shared/types';
 import { useMe } from './context';
+import { ExportSettings } from './ExportSettings';
 
 const ROLE_LABEL: Record<Role, string> = { super_admin: 'ผู้ดูแลสูงสุด', admin: 'ผู้ดูแล', reviewer: 'ผู้ตรวจสอบ', operator: 'พนักงานภาคสนาม' };
 const ROLE_HELP: Record<Role, string> = {
   super_admin: 'ทำได้ทุกอย่าง รวมถึงเชื่อม Drive, จัดการพื้นที่, กู้คืนชุดที่ลบ และจัดการผู้ดูแล',
   admin: 'ดูประวัติ, ซ่อน/ลบชุด, แก้ทะเบียน, ตั้งค่าขั้นตอนและภาษา, จัดการผู้ตรวจสอบและพนักงาน',
-  reviewer: 'ดูประวัติ รายละเอียด และส่งออก Excel ได้อย่างเดียว',
+  reviewer: 'ดูประวัติ รายละเอียด และส่งออกตามสิทธิ์ที่ผู้ดูแลสูงสุดตั้งไว้ (ค่าเริ่มต้น CSV) ได้อย่างเดียว',
   operator: 'ใช้ได้เฉพาะแอปภาคสนาม เข้าแดชบอร์ดไม่ได้',
 };
 
@@ -168,6 +169,28 @@ export function Members() {
                       ) : (
                         ROLE_LABEL[u.role as Role]
                       )}
+                      {me.can('export.manage') && u.role !== 'operator' && (
+                        <label className="field-inline small export-quota">
+                          ส่งออก/วัน
+                          <input
+                            className="input input-sm"
+                            type="number"
+                            min={0}
+                            defaultValue={u.export_quota ?? ''}
+                            placeholder="ค่าบทบาท"
+                            title="ว่าง = ใช้ค่าของบทบาท · 0 = ปิดการส่งออกของคนนี้"
+                            aria-label={`ส่งออกได้ต่อวันของ ${u.username}`}
+                            onBlur={(e) => {
+                              const v = e.target.value.trim();
+                              if ((v === '' ? null : Number(v)) === (u.export_quota ?? null)) return;
+                              void run(
+                                () => api('PUT', `/api/admin/users/${u.id}/export-quota`, { quota: v === '' ? null : Number(v) }),
+                                () => (v === '' ? `${u.display_name} ใช้โควตาส่งออกตามบทบาทแล้ว` : v === '0' ? `ปิดการส่งออกของ ${u.display_name} แล้ว` : `${u.display_name} ส่งออกได้วันละ ${v} ครั้ง`),
+                              );
+                            }}
+                          />
+                        </label>
+                      )}
                     </td>
                     {profiles.length > 1 && (
                       <td>
@@ -281,6 +304,7 @@ export function Members() {
           </table>
         </div>
       </section>
+      {me.can('export.manage') && <ExportSettings />}
     </div>
   );
 }
