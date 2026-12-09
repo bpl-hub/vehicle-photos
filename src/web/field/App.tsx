@@ -10,7 +10,7 @@ import { httpTransport } from './transport';
 import { createImaging, readExifTime } from './imaging';
 import { useCamera, useWakeLock, Viewfinder, vibrate } from './camera';
 import { usePresence } from '../shared/presence';
-import { decodeParcelBarcode, decodeSlipBarcode } from './barcode';
+import { decodeParcelCodes, decodeSlipBarcode, warmUpParcelReader } from './barcode';
 
 type Boot = FieldBootstrap & { mustChangePassword: boolean };
 
@@ -243,6 +243,11 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   useEffect(() => {
     void setZoom(minZoom);
   }, [step?.id, setZoom, minZoom]);
+  // Parcel-label workflows: fetch the barcode/QR reader early so the first photo is not delayed.
+  const hasParcelStep = s.workflow.steps.some((x) => x.ocr && x.ocrKind === 'parcel');
+  useEffect(() => {
+    if (hasParcelStep) warmUpParcelReader();
+  }, [hasParcelStep]);
   const [shutterBusy, setShutterBusy] = useState(false);
   /** After an in-app shot: show it big with "Retake" / "Next". The upload already runs in the background. */
   const [justShot, setJustShot] = useState<{ stepId: string; index: number } | null>(null);
@@ -267,9 +272,9 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
       setFlashKey((k) => k + 1);
       const index = s.stepIndex;
       // Slip steps: decode the barcode on the phone (fast, exact; skipped where unsupported).
-      const parcelNo = step.ocrKind === 'parcel' ? await decodeParcelBarcode(blob) : null;
+      const parcelCodes = step.ocr && step.ocrKind === 'parcel' ? await decodeParcelCodes(blob) : null;
       const barCode = step.ocrKind !== 'parcel' && (stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document') ? await decodeSlipBarcode(blob) : null;
-      await engine.accept(step.id, blob, 'camera', { captureTime, barCode, parcelNo });
+      await engine.accept(step.id, blob, 'camera', { captureTime, barCode, parcelCodes });
       setJustShot({ stepId: step.id, index });
     } catch {
       cameraInput.current?.click(); // camera hiccup: fall back to the phone's camera app
@@ -295,9 +300,9 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
     const captureTime = source === 'camera' ? Date.now() : null;
     try {
       const exifTime = source === 'upload' ? await readExifTime(file) : null;
-      const parcelNo = step.ocrKind === 'parcel' ? await decodeParcelBarcode(file) : null;
+      const parcelCodes = step.ocr && step.ocrKind === 'parcel' ? await decodeParcelCodes(file) : null;
       const barCode = step.ocrKind !== 'parcel' && (stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document') ? await decodeSlipBarcode(file) : null;
-      await engine.accept(step.id, file, source, { captureTime, exifTime, barCode, parcelNo });
+      await engine.accept(step.id, file, source, { captureTime, exifTime, barCode, parcelCodes });
     } catch (err) {
       setNotice((err as Error).message === 'upload_not_allowed' ? t('upload_not_allowed') : t('error_generic'));
     }

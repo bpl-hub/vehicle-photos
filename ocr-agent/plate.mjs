@@ -840,19 +840,19 @@ export async function shutdown() {
 
 /**
  * Parcel / tracking number ("เลขพัสดุ") on a shipping label. Same rules as the server
- * (src/shared/plate.ts extractParcelNo): 10–22 letters/digits with at least 6 digits,
- * not a phone number, a date or a dispatch-slip bar number; TH… / Thai Post preferred.
+ * (src/shared/plate.ts extractParcelNo): TH + 4–5 digits + letters/digits (e.g. TH65019DYA1W7C)
+ * or Thai Post EF123456789TH. Order numbers, sort codes, phones and dates never match.
  */
-const isParcel = (c) =>
-  /^[A-Z0-9]{10,22}$/.test(c) && (c.match(/[0-9]/g) ?? []).length >= 6 && !/^(0[0-9]{9}|66[0-9]{9})$/.test(c) &&
-  !(/^(19|20)[0-9]{6}$/.test(c.slice(0, 8)) && /^[0-9]+$/.test(c) && c.length <= 14) && !isBar(c);
-const parcelScore = (c) => (/^[A-Z]{2}[0-9]{9}TH$/.test(c) ? 4 : /^TH[0-9A-Z]{8,18}$/.test(c) ? 3 : /[A-Z]/.test(c) && /[0-9]/.test(c) ? 2 : 1);
+const isParcel = (c) => (c.length >= 12 && c.length <= 16 && /^TH[0-9]{4,5}[A-Z0-9]{6,9}$/.test(c) && /[A-Z]/.test(c.slice(7))) || /^[A-Z]{2}[0-9]{9}TH$/.test(c);
+const fixDigits = (c) => { const m = /^TH([0-9OILSB]{4,5})(.*)$/.exec(c); return m ? `TH${m[1].replace(/O/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8')}${m[2]}` : c; };
 
 export function parseParcelNo(text) {
   const t = (text || '').toUpperCase();
-  const found = new Set([...t.matchAll(/[A-Z0-9]{10,22}/g)].map((m) => m[0]).filter(isParcel));
-  for (const line of t.split(/\r?\n/)) for (const m of line.matchAll(/[A-Z0-9]+(?:[ -][A-Z0-9]+)+/g)) { const c = m[0].replace(/[ -]/g, ''); if (isParcel(c)) found.add(c); }
-  return [...found].sort((a, b) => parcelScore(b) - parcelScore(a) || b.length - a.length)[0] ?? null;
+  const counts = new Map();
+  const add = (c) => { for (const v of [c, fixDigits(c)]) if (isParcel(v)) { counts.set(v, (counts.get(v) ?? 0) + 1); return; } };
+  for (const m of t.matchAll(/[A-Z0-9]{11,18}/g)) add(m[0]);
+  if (!counts.size) for (const m of t.matchAll(/(?<![A-Z0-9])(TH|[A-Z]{2}(?= ?[0-9]))[ ]?[A-Z0-9]{3,9}(?:[ ][A-Z0-9]{2,9}){0,2}/g)) add(m[0].replace(/ /g, ''));
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
 /** Read the parcel label: English model, each rotation until a parcel number is found. */

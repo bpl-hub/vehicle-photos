@@ -1,3 +1,4 @@
+import type { ParcelCheck, ParcelReads } from './plate';
 export type Role = 'super_admin' | 'admin' | 'reviewer' | 'operator';
 export const ROLES: Role[] = ['super_admin', 'admin', 'reviewer', 'operator'];
 export const FIELD_ROLES: Role[] = ['super_admin', 'admin', 'operator'];
@@ -202,8 +203,8 @@ export interface CompleteImageRequest {
   originalBytes?: number;
   /** Bar number decoded from the slip barcode on the phone (Android Chrome), if any. */
   barCode?: string | null;
-  /** Parcel number decoded from the label barcode on the phone, if any. */
-  parcelNo?: string | null;
+  /** Parcel-label photo: barcode / QR code decoded from it on the phone (raw text), if any. */
+  parcelCodes?: { barcode?: string | null; qr?: string | null } | null;
 }
 
 export interface CompleteImageResponse {
@@ -252,7 +253,11 @@ export interface SetRow {
   barCodeSource?: 'none' | 'ocr' | 'device' | 'manual';
   /** Parcel number ("เลขพัสดุ"). */
   parcelNo?: string | null;
-  parcelNoSource?: 'none' | 'ocr' | 'device' | 'manual';
+  parcelNoSource?: 'none' | 'auto' | 'manual';
+  /** 'single' / 'conflict' / 'missing' = a person should check it. */
+  parcelCheck?: ParcelCheck | null;
+  /** What each source read (barcode / QR / printed text). */
+  parcelReads?: ParcelReads | null;
 }
 
 export interface SetListResponse {

@@ -1,6 +1,6 @@
 import type { Env } from '../env';
 import type { AppSettings, OcrKind } from '../../shared/types';
-import { extractSlipPlate, extractThaiPlate, normalizePlate, plateCore, plateDigits, extractBarCode, isBarCode, normalizeBarCode, reverseText, extractParcelNo, isParcelNo, normalizeParcelNo } from '../../shared/plate';
+import { extractSlipPlate, extractThaiPlate, normalizePlate, plateCore, plateDigits, extractBarCode, isBarCode, normalizeBarCode, reverseText, extractParcelNo, normalizeParcelNo, reconcileParcel, type ParcelCheck, type ParcelReads } from '../../shared/plate';
 import { b64, fromB64 } from '../util';
 import type { DriveClient } from '../drive/types';
 import { syncRoundFolderName } from '../drive/folders';
@@ -248,7 +248,7 @@ export async function applyOcrResult(
   if (kind === 'parcel') {
     // A parcel label never touches the plate; it only fills in the parcel number.
     // ocr_status stays about the plate, so a parcel job never hides a pending plate reading.
-    await applyParcelNo(env, roundId, result.parcelNo ?? null, 'ocr', now);
+    await recordParcelReads(env, roundId, { ocr: result.parcelNo ?? null }, { now });
     return;
   }
   const round = await env.DB.prepare(`SELECT plate_text, plate_norm, plate_source, plate_ocr_score FROM rounds WHERE id = ?`).bind(roundId).first<any>();
@@ -307,20 +307,53 @@ export async function applyBarCode(env: Env, roundId: string, code: string | nul
 }
 
 /**
- * Store the parcel number with the same trust order as the bar number:
- * manual (typed) > device (barcode decoded on the phone) > ocr (read from the photo).
- * Returns true when it changed.
+ * Record what one source read from the parcel-label photo and re-compare the sources
+ * (barcode + QR decoded on the phone, printed text by OCR). Agreeing sources fill in the
+ * number; disagreement or nothing read flags the set for a person ("ต้องตรวจ").
+ * A number typed by hand is never replaced, but the reads are still kept for reference.
+ *  - reset: a new photo for the step — earlier reads no longer count.
+ *  - pending: OCR is still to come, so a lone/missing read is not flagged yet.
  */
-export async function applyParcelNo(env: Env, roundId: string, code: string | null, source: 'ocr' | 'device' | 'manual', now = Date.now()) {
-  const no = normalizeParcelNo(code);
-  if (source !== 'manual' && !isParcelNo(no)) return false;
-  const rank = { none: 0, ocr: 1, device: 2, manual: 3 } as const;
-  const cur = await env.DB.prepare(`SELECT parcel_no, parcel_no_source FROM rounds WHERE id = ?`).bind(roundId).first<{ parcel_no: string | null; parcel_no_source: keyof typeof rank }>();
-  if (!cur) return false;
-  if (source !== 'manual' && rank[cur.parcel_no_source ?? 'none'] > rank[source]) return false;
-  if ((cur.parcel_no ?? '') === no && cur.parcel_no_source === source) return false;
-  await env.DB.prepare(`UPDATE rounds SET parcel_no = ?, parcel_no_rev = ?, parcel_no_source = ?, updated_at = ? WHERE id = ?`)
-    .bind(no || null, no ? reverseText(no) : null, no ? source : 'none', now, roundId)
+export async function recordParcelReads(
+  env: Env,
+  roundId: string,
+  patch: ParcelReads,
+  opts: { reset?: boolean; pending?: boolean; now?: number } = {},
+) {
+  const now = opts.now ?? Date.now();
+  const cur = await env.DB.prepare(`SELECT parcel_no, parcel_no_source, parcel_reads FROM rounds WHERE id = ?`).bind(roundId).first<{ parcel_no: string | null; parcel_no_source: string; parcel_reads: string | null }>();
+  if (!cur) return null;
+  let reads: ParcelReads = {};
+  if (!opts.reset) {
+    try {
+      reads = JSON.parse(cur.parcel_reads ?? '{}') ?? {};
+    } catch {
+      reads = {};
+    }
+  }
+  for (const k of ['barcode', 'qr', 'ocr'] as const) if (k in patch) reads[k] = patch[k] ? normalizeParcelNo(patch[k]).slice(0, 30) || null : null;
+  const r = reconcileParcel(reads);
+  const check: ParcelCheck = opts.pending && r.check !== 'ok' && r.check !== 'conflict' ? 'pending' : r.check;
+  if (cur.parcel_no_source === 'manual') {
+    await env.DB.prepare(`UPDATE rounds SET parcel_reads = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(reads), now, roundId).run();
+    return { value: cur.parcel_no, check: 'ok' as ParcelCheck };
+  }
+  await env.DB.prepare(`UPDATE rounds SET parcel_no = ?, parcel_no_rev = ?, parcel_no_source = ?, parcel_reads = ?, parcel_check = ?, updated_at = ? WHERE id = ?`)
+    .bind(r.value, r.value ? reverseText(r.value) : null, r.value ? 'auto' : 'none', JSON.stringify(reads), check, now, roundId)
     .run();
-  return (cur.parcel_no ?? '') !== no;
+  return { value: r.value, check };
+}
+
+/** OCR gave up on the label: whatever the phone read stands, flagged if unconfirmed. */
+export async function parcelOcrFailed(env: Env, roundId: string, now = Date.now()) {
+  await recordParcelReads(env, roundId, {}, { now });
+}
+
+/** Typed by hand: always wins and counts as checked. Empty clears it. */
+export async function setParcelManual(env: Env, roundId: string, value: string, now = Date.now()) {
+  const no = normalizeParcelNo(value);
+  await env.DB.prepare(`UPDATE rounds SET parcel_no = ?, parcel_no_rev = ?, parcel_no_source = ?, parcel_check = ?, updated_at = ? WHERE id = ?`)
+    .bind(no || null, no ? reverseText(no) : null, no ? 'manual' : 'none', no ? 'ok' : 'missing', now, roundId)
+    .run();
+  return no || null;
 }

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Env } from '../env';
 import { ApiError, clientIp, notFound, readJson, sha256Hex } from '../util';
 import { getSettings } from '../services/config';
-import { applyOcrResult, ocrImageResponse, resultFromText, SKIP_PLATE_SCORE } from '../services/ocr';
+import { applyOcrResult, ocrImageResponse, parcelOcrFailed, resultFromText, SKIP_PLATE_SCORE } from '../services/ocr';
 import type { OcrKind } from '../../shared/types';
 import { getDrive } from '../drive';
 
@@ -109,8 +109,9 @@ agent.post('/jobs/:id/result', async (c) => {
         now,
         job.id,
       ),
-      ...(dead ? [c.env.DB.prepare(`UPDATE rounds SET ocr_status = 'failed' WHERE id = ?`).bind(job.ref_id)] : []),
+      ...(dead && (JSON.parse(job.payload ?? '{}').kind ?? 'plate') !== 'parcel' ? [c.env.DB.prepare(`UPDATE rounds SET ocr_status = 'failed' WHERE id = ?`).bind(job.ref_id)] : []),
     ]);
+    if (dead && JSON.parse(job.payload ?? '{}').kind === 'parcel') await parcelOcrFailed(c.env, job.ref_id, now);
     return c.json({ ok: true, retry: !dead });
   }
   const raw = String(body.text ?? '').slice(0, 2000);

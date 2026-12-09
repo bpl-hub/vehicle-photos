@@ -23,7 +23,8 @@
     "hono": "^4.13.21",
     "idb": "^8.0.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zxing-wasm": "^3.1.8"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.23.0",

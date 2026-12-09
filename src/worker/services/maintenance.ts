@@ -5,7 +5,7 @@ import { ensureDateFolder, ensureProfileFolder, ensureReplacedFolder, moveRoundT
 import type { DriveClient } from '../drive/types';
 import { getSettings } from './config';
 import { claimDueJobs, completeJob, failJob, enqueue, type JobRow } from './jobs';
-import { aiForThai, applyOcrResult, decideRoute, googleVision, ocrImageResponse, resultFromText, signedImageUrl, SKIP_PLATE_SCORE, visionCap, visionUsage, type OcrKind } from './ocr';
+import { aiForThai, applyOcrResult, parcelOcrFailed, decideRoute, googleVision, ocrImageResponse, resultFromText, signedImageUrl, SKIP_PLATE_SCORE, visionCap, visionUsage, type OcrKind } from './ocr';
 import { evictCache, getCache } from './cache';
 import { audit } from './audit';
 import { runTrashJob } from './drivetrash';
@@ -46,7 +46,10 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
     const { imageId, force, kind = 'plate' } = JSON.parse(job.payload ?? '{}') as { imageId: string; force?: boolean; kind?: OcrKind };
     if (kind === 'parcel') {
       // Parcel labels: ocr_status is about the plate, so it is left alone here.
-      if (settings.ocrProvider === 'none' || (['manual', 'device'].includes(round.parcel_no_source) && !force)) return;
+      if (settings.ocrProvider === 'none' || (round.parcel_no_source === 'manual' && !force)) {
+        await parcelOcrFailed(env, round.id);
+        return;
+      }
     } else if (settings.ocrProvider === 'none' || (round.plate_source === 'manual' && !force)) {
       await env.DB.prepare(`UPDATE rounds SET ocr_status = 'skipped' WHERE id = ?`).bind(round.id).run();
       return;
@@ -85,7 +88,8 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
         if (kind !== 'plate') result = resultFromText(result.raw, result.confidence, kind);
       }
     } catch (e) {
-      if (job.attempts >= 3 && kind !== 'parcel') await env.DB.prepare(`UPDATE rounds SET ocr_status = 'failed' WHERE id = ?`).bind(round.id).run();
+      if (job.attempts >= 3 && kind === 'parcel') await parcelOcrFailed(env, round.id);
+      else if (job.attempts >= 3) await env.DB.prepare(`UPDATE rounds SET ocr_status = 'failed' WHERE id = ?`).bind(round.id).run();
       throw e;
     }
     await applyOcrResult(env, drive, round.id, result, `${route === 'vision' ? 'ocr:google_vision' : 'ocr:aiforthai'}${kind === 'document' ? ':slip' : kind === 'parcel' ? ':parcel' : ''}`, Date.now(), kind);

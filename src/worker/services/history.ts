@@ -23,7 +23,7 @@ export interface HistoryQuery {
   /** Only sets taken by this user. */
   operatorId?: string;
   /** 'missing' = no plate yet ("ไม่ระบุ"); 'unsure' = automatic reading below 80 %. */
-  plate?: 'missing' | 'unsure' | 'nobar';
+  plate?: 'missing' | 'unsure' | 'nobar' | 'parcelcheck';
 }
 
 /**
@@ -87,6 +87,7 @@ export function buildWhere(user: AuthUser, q: HistoryQuery): { sql: string; bind
   if (q.plate === 'missing') where.push(`(r.plate_text IS NULL OR r.plate_text = '')`);
   else if (q.plate === 'unsure') where.push(`r.plate_source = 'ocr' AND COALESCE(r.plate_confidence, 0) < 0.8`);
   else if (q.plate === 'nobar') where.push(`r.bar_code IS NULL`);
+  else if (q.plate === 'parcelcheck') where.push(`r.parcel_check IN ('single', 'conflict', 'missing')`);
   if (q.operatorId) {
     where.push('r.operator_id = ?');
     binds.push(q.operatorId);
@@ -226,6 +227,17 @@ export function toSetRow(r: any, settings: AppSettings, drive: Pick<DriveClient,
     barCodeSource: r.bar_code_source ?? 'none',
     parcelNo: r.parcel_no ?? null,
     parcelNoSource: r.parcel_no_source ?? 'none',
+    parcelCheck: r.parcel_check ?? null,
+    parcelReads: parseReads(r.parcel_reads),
     imagesAllowed: !r.drive_trashed_at && (isRecent(r.op_date, settings, now) || settings.imageDisplayMode === 'cache'),
   };
+}
+
+function parseReads(json: string | null | undefined) {
+  if (!json) return null;
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
 }

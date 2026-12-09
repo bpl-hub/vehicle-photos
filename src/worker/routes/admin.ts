@@ -36,7 +36,7 @@ import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/ca
 import { audit } from '../services/audit';
 import { processJobs } from '../services/maintenance';
 import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound, trashSelected } from '../services/drivetrash';
-import { applyBarCode, applyParcelNo, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
+import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
 import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
@@ -130,7 +130,7 @@ function parseHistoryQuery(q: Record<string, string>): HistoryQuery {
   if (q.workflowId) out.workflowId = str(q.workflowId, 'workflowId', { max: 40 });
   if (q.operatorId) out.operatorId = str(q.operatorId, 'operatorId', { max: 64 });
   if (q.plate) {
-    if (!['missing', 'unsure', 'nobar'].includes(q.plate)) throw badRequest('Invalid plate filter.');
+    if (!['missing', 'unsure', 'nobar', 'parcelcheck'].includes(q.plate)) throw badRequest('Invalid plate filter.');
     out.plate = q.plate as HistoryQuery['plate'];
   }
   if (q.status) {
@@ -291,7 +291,7 @@ admin.put('/sets/:id/parcel', requirePermission('sets.editPlate'), async (c) => 
   const r = await loadVisibleSet(c.env, c.get('user'), id);
   const clean = normalizeParcelNo(String(parcelNo ?? ''));
   if (String(parcelNo ?? '').trim() && !clean) throw badRequest('เลขพัสดุใช้ได้เฉพาะตัวอักษรอังกฤษและตัวเลข');
-  await applyParcelNo(c.env, id, clean, 'manual');
+  await setParcelManual(c.env, id, clean);
   await audit(c.env, c.get('user'), 'set.parcel_corrected', { type: 'set', id }, { from: r.parcel_no ?? null, to: clean || null }, clientIp(c));
   return c.json({ ok: true, parcelNo: clean || null });
 });

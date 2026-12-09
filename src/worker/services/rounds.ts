@@ -1,4 +1,5 @@
-import { applyBarCode, applyParcelNo } from './ocr';
+import { applyBarCode, recordParcelReads } from './ocr';
+import { parcelFromCode } from '../../shared/plate';
 import type { AuthUser, Env } from '../env';
 import type {
   BeginImageRequest,
@@ -282,15 +283,20 @@ export async function completeImage(
   if (after.active && input.barCode && (await applyBarCode(env, round.id, String(input.barCode), 'device', now))) {
     await enqueueStmt(env, 'rename_folder', round.id, null, now).run();
   }
-  if (after.active && input.parcelNo) await applyParcelNo(env, round.id, String(input.parcelNo), 'device', now);
   if (!after.active) {
     await enqueueStmt(env, 'move_replaced', imageId, null, now).run();
   } else if (step?.ocr && step.ocrKind === 'parcel') {
-    // Parcel label: read only while no better parcel number is known (typed by hand / decoded on the phone).
-    const cur = await env.DB.prepare(`SELECT parcel_no_source FROM rounds WHERE id = ?`).bind(round.id).first<{ parcel_no_source: string }>();
-    if (settings.ocrProvider !== 'none' && (cur?.parcel_no_source ?? 'none') !== 'manual' && cur?.parcel_no_source !== 'device') {
-      await enqueueStmt(env, 'ocr', round.id, { imageId, kind: 'parcel' }, now).run();
-    }
+    // Parcel label: the phone decoded the barcode / QR from this photo; OCR reads the printed text.
+    // Barcode and QR agreeing is already confirmed, so no OCR call is spent on it.
+    const codes = input.parcelCodes ?? {};
+    const willRead = settings.ocrProvider !== 'none';
+    const r = await recordParcelReads(
+      env,
+      round.id,
+      { barcode: parcelFromCode(String(codes.barcode ?? '').slice(0, 500)), qr: parcelFromCode(String(codes.qr ?? '').slice(0, 500)), ocr: null },
+      { reset: true, pending: willRead, now },
+    );
+    if (willRead && r && r.check !== 'ok') await enqueueStmt(env, 'ocr', round.id, { imageId, kind: 'parcel' }, now).run();
   } else if (step?.ocr && settings.ocrProvider !== 'none' && round.plate_source !== 'manual') {
     await env.DB.batch([
       enqueueStmt(env, 'ocr', round.id, { imageId, kind: step.ocrKind ?? 'plate' }, now),

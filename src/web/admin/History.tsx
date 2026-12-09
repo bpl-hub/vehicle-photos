@@ -240,6 +240,7 @@ export function History() {
             <option value="missing">ไม่ระบุ (ยังไม่มีทะเบียน)</option>
             <option value="unsure">อ่านอัตโนมัติแบบไม่แน่ใจ (⚠ ต่ำกว่า 80%)</option>
             <option value="nobar">ยังไม่มีเลขบาร์รถ</option>
+            <option value="parcelcheck">เลขพัสดุต้องตรวจ (⚠ ไม่ตรงกัน / อ่านไม่ได้)</option>
           </select>
         </label>
         <label className="field">
@@ -419,7 +420,7 @@ export function History() {
                   onDelete={me.can('sets.remove') ? () => setDeleting([r.id]) : undefined}
                   profileName={profiles.length > 1 ? profiles.find((p) => p.id === r.workflowId)?.name : undefined}
                   canEditPlate={me.can('sets.editPlate')}
-                  onParcelSaved={(parcelNo) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none' } : x)) } : d))}
+                  onParcelSaved={(parcelNo) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none', parcelCheck: parcelNo ? 'ok' : 'missing' } : x)) } : d))}
                   onBarSaved={(barCode) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, barCode, barCodeSource: barCode ? 'manual' : 'none' } : x)) } : d))}
                   onPlateSaved={(plate) =>
                     setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, plate, plateDisplay: plate || x.plateDisplay, plateSource: plate ? 'manual' : 'none', plateConfidence: null } : x)) } : d))
@@ -510,14 +511,15 @@ function Row({
             <span className="mono">{r.barCode ?? '—'}</span>
           )}
         </div>
-        {r.parcelNo && (
+        {(r.parcelNo || (r.parcelCheck && r.parcelCheck !== 'ok')) && (
           <div className="bar-line small">
             <span className="muted">พัสดุ </span>
             {canEditPlate && r.status !== 'open' ? (
-              <PlateEdit kind="parcel" setId={r.id} plate={r.parcelNo} placeholder="—" onSaved={(p) => onParcelSaved?.(p)} />
+              <PlateEdit kind="parcel" setId={r.id} plate={r.parcelNo ?? null} placeholder="—" onSaved={(p) => onParcelSaved?.(p)} />
             ) : (
-              <span className="mono">{r.parcelNo}</span>
+              <span className="mono">{r.parcelNo ?? '—'}</span>
             )}
+            <ParcelCheckPill check={r.parcelCheck} reads={r.parcelReads} />
           </div>
         )}
         {r.plateSource === 'manual' && <span className="pill pill-info tiny" title="แก้ไขโดยผู้ดูแล">แก้ไขแล้ว</span>}
@@ -638,6 +640,8 @@ function SetViewer({ id, onClose, onChanged }: { id: string; onClose: () => void
               onChanged?.();
             }}
           />
+          <ParcelCheckPill check={d.set.parcelCheck} reads={d.set.parcelReads} />
+          {d.set.parcelReads && <span className="small muted">{parcelReadsText(d.set.parcelReads)}</span>}
         </div>
       )}
       {!d && !error && <span className="spinner" />}
@@ -1153,6 +1157,27 @@ function PlateEdit({
         ยกเลิก
       </button>
       {err && <span className="small text-bad">{err}</span>}
+    </span>
+  );
+}
+
+const PARCEL_CHECK_TEXT: Record<string, string> = {
+  single: '⚠ อ่านได้ทางเดียว ควรตรวจ',
+  conflict: '⚠ บาร์โค้ด/QR/ตัวพิมพ์ ไม่ตรงกัน',
+  missing: '⚠ อ่านเลขพัสดุไม่ได้',
+  pending: 'กำลังอ่าน…',
+};
+
+function parcelReadsText(reads: NonNullable<SetRow['parcelReads']>) {
+  const v = (x?: string | null) => x ?? '—';
+  return `บาร์โค้ด ${v(reads.barcode)} · QR ${v(reads.qr)} · ตัวพิมพ์ ${v(reads.ocr)}`;
+}
+
+function ParcelCheckPill({ check, reads }: { check?: SetRow['parcelCheck']; reads?: SetRow['parcelReads'] }) {
+  if (!check || check === 'ok') return null;
+  return (
+    <span className={`pill tiny ${check === 'pending' ? '' : 'pill-warn'}`} title={reads ? parcelReadsText(reads) : undefined}>
+      {PARCEL_CHECK_TEXT[check] ?? check}
     </span>
   );
 }
