@@ -454,10 +454,6 @@ export function DriveStorage() {
               <span>ช่วงล่าสุด (วัน, 1 = เฉพาะวันนี้)</span>
               <input className="input" type="number" min={1} defaultValue={s.recentImageDays} onBlur={(e) => void save({ recentImageDays: Number(e.target.value) })} />
             </label>
-            <label className="field">
-              <span>ส่งออก Excel ได้สูงสุด (ชุดต่อครั้ง)</span>
-              <input className="input" type="number" min={1} max={500} defaultValue={s.exportMaxSets} onBlur={(e) => void save({ exportMaxSets: Number(e.target.value) })} />
-            </label>
           </div>
           <p className="small muted">ชุดเก่าจะไม่โหลดรูปหรือภาพย่อในแดชบอร์ด แสดงเฉพาะข้อมูลและปุ่ม “เปิดชุดใน Drive” · ตั้งค่าการอ่านป้ายทะเบียนอยู่ที่เมนู <a href="#/ocr">อ่านป้ายทะเบียน (OCR)</a></p>
         </section>
