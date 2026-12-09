@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import type { Env } from '../env';
 import { ApiError, clientIp, notFound, readJson, sha256Hex } from '../util';
 import { getSettings } from '../services/config';
-import { applyOcrResult, ocrImageResponse, resultFromText, SKIP_PLATE_SCORE } from '../services/ocr';
+import { applyOcrResult, ocrImageResponse, parcelOcrFailed, resultFromText, SKIP_PLATE_SCORE } from '../services/ocr';
+import type { OcrKind } from '../../shared/types';
 import { getDrive } from '../drive';
 
 /**
@@ -95,7 +96,7 @@ agent.get('/jobs/:id/image', async (c) => {
 /** Report the result: { text, plate?, confidence? } or { error }. */
 agent.post('/jobs/:id/result', async (c) => {
   const job = await heldJob(c);
-  const body = await readJson<{ text?: string; plate?: string | null; confidence?: number | null; error?: string; barCode?: string | null }>(c);
+  const body = await readJson<{ text?: string; plate?: string | null; confidence?: number | null; error?: string; barCode?: string | null; parcelNo?: string | null }>(c);
   const now = Date.now();
   const a = c.get('agent');
   if (body.error) {
@@ -108,12 +109,13 @@ agent.post('/jobs/:id/result', async (c) => {
         now,
         job.id,
       ),
-      ...(dead ? [c.env.DB.prepare(`UPDATE rounds SET ocr_status = 'failed' WHERE id = ?`).bind(job.ref_id)] : []),
+      ...(dead && (JSON.parse(job.payload ?? '{}').kind ?? 'plate') !== 'parcel' ? [c.env.DB.prepare(`UPDATE rounds SET ocr_status = 'failed' WHERE id = ?`).bind(job.ref_id)] : []),
     ]);
+    if (dead && JSON.parse(job.payload ?? '{}').kind === 'parcel') await parcelOcrFailed(c.env, job.ref_id, now);
     return c.json({ ok: true, retry: !dead });
   }
   const raw = String(body.text ?? '').slice(0, 2000);
-  const kind = (JSON.parse(job.payload ?? '{}').kind ?? 'plate') as 'plate' | 'document';
+  const kind = (JSON.parse(job.payload ?? '{}').kind ?? 'plate') as OcrKind;
   const parsed = resultFromText(raw, typeof body.confidence === 'number' ? Math.max(0, Math.min(1, body.confidence)) : null, kind);
   // Prefer the agent's own plate parse when it matches the Thai plate pattern. When the agent
   // judged a plate photo too uncertain (plate = null), do NOT re-parse its raw text into a plate:
@@ -126,8 +128,10 @@ agent.post('/jobs/:id/result', async (c) => {
     plate: kind === 'document' ? (parsed.plate ?? agentPlate) : (agentPlate ?? (agentRejected ? null : parsed.plate)),
     // The computer reads the bar number separately (English model) and sends it on its own.
     barCode: parsed.barCode ?? (body.barCode ? String(body.barCode).slice(0, 20) : null),
+    // Parcel labels: the server's parse of the text first, the computer's own reading second.
+    ...(kind === 'parcel' ? { plate: null, parcelNo: parsed.parcelNo ?? (body.parcelNo ? String(body.parcelNo).slice(0, 30) : null) } : {}),
   };
-  await applyOcrResult(c.env, getDrive(c.env, new URL(c.req.url).origin), job.ref_id, result, `ocr:local:${a.name}${kind === 'document' ? ':slip' : ''}`.slice(0, 60), now, kind);
+  await applyOcrResult(c.env, getDrive(c.env, new URL(c.req.url).origin), job.ref_id, result, `ocr:local:${a.name}${kind === 'document' ? ':slip' : kind === 'parcel' ? ':parcel' : ''}`.slice(0, 60), now, kind);
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE jobs SET status = 'done', updated_at = ? WHERE id = ?`).bind(now, job.id),
     c.env.DB.prepare(`UPDATE ocr_agents SET jobs_done = jobs_done + 1 WHERE id = ?`).bind(a.id),

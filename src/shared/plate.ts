@@ -218,3 +218,84 @@ export function extractBarCode(raw: string | null | undefined): string | null {
 export function reverseText(s: string): string {
   return [...s].reverse().join('');
 }
+
+/**
+ * Parcel / tracking number on a shipping label ("เลขพัสดุ"). Only known carrier formats count,
+ * so the order number (NR612010545192376), sort code (13B-21920-00), phone numbers and dates
+ * on the same label are never taken:
+ *  - Flash / SPX style: TH + 12–14 letters/digits starting with 4–5 digits, e.g. TH65019DYA1W7C
+ *  - Thai Post (S10): EF123456789TH
+ */
+const PARCEL_TH = /^TH[0-9]{4,5}[A-Z0-9]{6,9}$/;
+const PARCEL_S10 = /^[A-Z]{2}[0-9]{9}TH$/;
+
+export function normalizeParcelNo(text: string | null | undefined): string {
+  return (text ?? '').normalize('NFC').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 30);
+}
+
+export function isParcelNo(code: string): boolean {
+  return (code.length >= 12 && code.length <= 16 && PARCEL_TH.test(code) && /[A-Z]/.test(code.slice(7))) || PARCEL_S10.test(code);
+}
+
+/** OCR reads 0 as O and 1 as I/L in the digit part right after "TH": fix only that part. */
+function fixDigitPart(code: string): string {
+  const m = /^TH([0-9OILSB]{4,5})(.*)$/.exec(code);
+  if (!m) return code;
+  const digits = m[1].replace(/O/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+  return `TH${digits}${m[2]}`;
+}
+
+/** Find the parcel number in OCR text (also when OCR split it with spaces, e.g. "TH65019 DYA1W7C"). */
+export function extractParcelNo(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const text = raw.normalize('NFC').toUpperCase();
+  const counts = new Map<string, number>();
+  const add = (c: string) => {
+    for (const v of [c, fixDigitPart(c)]) if (isParcelNo(v)) return void counts.set(v, (counts.get(v) ?? 0) + 1);
+  };
+  for (const m of text.matchAll(/[A-Z0-9]{11,18}/g)) add(m[0]);
+  if (!counts.size) {
+    // Split by OCR: "TH65019 DYA1W7C" / "TH 65019 DYA1W7C".
+    for (const m of text.matchAll(/(?<![A-Z0-9])(TH|[A-Z]{2}(?= ?[0-9]))[ ]?[A-Z0-9]{3,9}(?:[ ][A-Z0-9]{2,9}){0,2}/g)) add(m[0].replace(/ /g, ''));
+  }
+  // The label prints the number several times: the one read most often wins.
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+/** What each source read from the one parcel-label photo. */
+export interface ParcelReads {
+  /** Barcode decoded from the photo on the phone. */
+  barcode?: string | null;
+  /** QR code decoded from the photo on the phone. */
+  qr?: string | null;
+  /** Printed text read by OCR (Google Vision / Local OCR). */
+  ocr?: string | null;
+}
+
+/**
+ * 'ok' = at least two sources read the same number and none disagrees;
+ * 'single' = only one source read it (unconfirmed); 'conflict' = sources disagree;
+ * 'missing' = nothing read; 'pending' = still waiting for OCR.
+ */
+export type ParcelCheck = 'ok' | 'single' | 'conflict' | 'missing' | 'pending';
+export const PARCEL_REVIEW: ParcelCheck[] = ['single', 'conflict', 'missing'];
+
+/** A decoded barcode / QR payload → parcel number (the QR may hold a link or extra text). */
+export function parcelFromCode(raw: string | null | undefined): string | null {
+  const n = normalizeParcelNo(raw);
+  if (isParcelNo(n)) return n;
+  return extractParcelNo(raw);
+}
+
+/** Combine the sources: majority wins; on a tie the barcode, then the QR code, then OCR. */
+export function reconcileParcel(reads: ParcelReads): { value: string | null; check: Exclude<ParcelCheck, 'pending'> } {
+  const vals = (['barcode', 'qr', 'ocr'] as const).map((k) => reads[k]).filter((v): v is string => !!v && isParcelNo(v));
+  if (!vals.length) return { value: null, check: 'missing' };
+  const counts = new Map<string, number>();
+  for (const v of vals) counts.set(v, (counts.get(v) ?? 0) + 1);
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  const tie = [...counts.values()].filter((n) => n === best[1]).length > 1;
+  const value = tie ? vals[0] : best[0];
+  if (counts.size > 1) return { value, check: 'conflict' };
+  return { value, check: vals.length >= 2 ? 'ok' : 'single' };
+}

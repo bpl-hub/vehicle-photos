@@ -9,6 +9,7 @@ export interface ExportSet {
   startedAt: number;
   plateDisplay: string;
   barCode?: string | null;
+  parcelNo?: string | null;
   workflowId?: string;
   operator: { name: string };
   activeCount: number;
@@ -127,13 +128,14 @@ export function csvCell(v: unknown): string {
 }
 
 export function buildCsv(sets: ExportSet[], profileNames: Record<string, string>): string {
-  const head = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'ผู้ถ่าย', 'จำนวนรูป', 'สถานะ', 'ลิงก์โฟลเดอร์ Drive'];
+  const head = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', 'จำนวนรูป', 'สถานะ', 'ลิงก์โฟลเดอร์ Drive'];
   const rows = sets.map((s) => [
     formatBangkok(s.startedAt),
     s.publicId,
     profileNames[s.workflowId ?? 'default'] ?? '',
     s.plateDisplay,
     s.barCode ?? '',
+    s.parcelNo ?? '',
     s.operator.name,
     `${s.activeCount}/${s.requiredCount}`,
     statusText(s.status),
@@ -156,8 +158,8 @@ async function buildExcel(sets: ExportSet[], thumbs: Map<string, Thumb>, profile
   // One image column per step label (sets may come from different workflow versions).
   const stepLabels: string[] = [];
   for (const s of sets) for (const st of s.steps) if (!stepLabels.includes(st.label)) stepLabels.push(st.label);
-  const fixed = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'ผู้ถ่าย', 'จำนวนรูป', 'สถานะ'];
-  const widths = [22, 14, 16, 24, 14, 20, 10, 12];
+  const fixed = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', 'จำนวนรูป', 'สถานะ'];
+  const widths = [22, 14, 16, 24, 14, 18, 20, 10, 12];
   ws.columns = [
     ...fixed.map((h, i) => ({ header: h, key: `c${i}`, width: widths[i] })),
     ...stepLabels.map((h) => ({ header: h, key: `s:${h}`, width: IMG_W / 7 + 2 })),
@@ -175,6 +177,7 @@ async function buildExcel(sets: ExportSet[], thumbs: Map<string, Thumb>, profile
       profileNames[s.workflowId ?? 'default'] ?? '',
       s.plateDisplay,
       s.barCode ?? '',
+      s.parcelNo ?? '',
       s.operator.name,
       `${s.activeCount}/${s.requiredCount}`,
       statusText(s.status),
@@ -288,6 +291,7 @@ function drawBlock(
     profileNames[s.workflowId ?? 'default'],
     formatBangkok(s.startedAt),
     `ผู้ถ่าย: ${s.operator.name}`,
+    ...(s.parcelNo ? [`พัสดุ ${s.parcelNo}`] : []),
     `${s.activeCount}/${s.requiredCount} รูป`,
     statusText(s.status),
   ]

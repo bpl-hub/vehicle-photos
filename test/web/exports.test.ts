@@ -8,6 +8,7 @@ const set: ExportSet = {
   startedAt: Date.UTC(2026, 11, 9, 1, 0, 0),
   plateDisplay: 'กข 1234 กรุงเทพมหานคร',
   barCode: 'A102',
+  parcelNo: 'TH47014ZZ3K93C',
   workflowId: 'default',
   operator: { name: 'สมชาย, "ช่าง"' },
   activeCount: 3,
@@ -31,7 +32,7 @@ describe('CSV export', () => {
     const lines = csv.trimEnd().split('\r\n');
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('ลิงก์โฟลเดอร์ Drive');
-    expect(lines[1]).toContain('PF-000001,ทั่วไป,กข 1234 กรุงเทพมหานคร,A102,"สมชาย, ""ช่าง""",3/3,เสร็จสมบูรณ์,https://drive.google.com/drive/folders/abc');
+    expect(lines[1]).toContain('PF-000001,ทั่วไป,กข 1234 กรุงเทพมหานคร,A102,TH47014ZZ3K93C,"สมชาย, ""ช่าง""",3/3,เสร็จสมบูรณ์,https://drive.google.com/drive/folders/abc');
   });
 });
 

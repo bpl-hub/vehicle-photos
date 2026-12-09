@@ -36,8 +36,8 @@ import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/ca
 import { audit } from '../services/audit';
 import { processJobs } from '../services/maintenance';
 import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound, trashSelected } from '../services/drivetrash';
-import { applyBarCode, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
-import { normalizeBarCode } from '../../shared/plate';
+import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
+import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
 import { buildAuthUrl, clearToken, exchangeCode, loadToken, oauthRedirectUri, saveToken } from '../drive/google';
@@ -163,7 +163,7 @@ function parseHistoryQuery(q: Record<string, string>): HistoryQuery {
   if (q.workflowIds) out.workflowIds = parseWorkflowIds(q.workflowIds.split(','));
   if (q.operatorId) out.operatorId = str(q.operatorId, 'operatorId', { max: 64 });
   if (q.plate) {
-    if (!['missing', 'unsure', 'nobar'].includes(q.plate)) throw badRequest('Invalid plate filter.');
+    if (!['missing', 'unsure', 'nobar', 'parcelcheck'].includes(q.plate)) throw badRequest('Invalid plate filter.');
     out.plate = q.plate as HistoryQuery['plate'];
   }
   if (q.status) {
@@ -316,6 +316,17 @@ admin.put('/sets/:id/barcode', requirePermission('sets.editPlate'), async (c) =>
     }
   }
   return c.json({ ok: true, barCode: clean || null, folder });
+});
+
+admin.put('/sets/:id/parcel', requirePermission('sets.editPlate'), async (c) => {
+  const { parcelNo } = await readJson<{ parcelNo: string }>(c);
+  const id = c.req.param('id');
+  const r = await loadVisibleSet(c.env, c.get('user'), id);
+  const clean = normalizeParcelNo(String(parcelNo ?? ''));
+  if (String(parcelNo ?? '').trim() && !clean) throw badRequest('เลขพัสดุใช้ได้เฉพาะตัวอักษรอังกฤษและตัวเลข');
+  await setParcelManual(c.env, id, clean);
+  await audit(c.env, c.get('user'), 'set.parcel_corrected', { type: 'set', id }, { from: r.parcel_no ?? null, to: clean || null }, clientIp(c));
+  return c.json({ ok: true, parcelNo: clean || null });
 });
 
 admin.put('/sets/:id/plate', requirePermission('sets.editPlate'), async (c) => {
