@@ -17,6 +17,8 @@ export interface CaptureViewProps {
   publicId: string | null;
   /** False when no photo has been accepted yet on this device (no round in progress). */
   hasRound?: boolean;
+  /** Admin-set note shown while no set is in progress (first screen). */
+  welcome?: string;
   /** All required photos are taken: offer a way back to the DONE page without retaking. */
   canReview?: boolean;
   /** Set ID shown in the "saved" confirmation. */
@@ -119,6 +121,11 @@ export function CaptureView(p: CaptureViewProps) {
       </nav>
 
       <main className="fa-main">
+        {p.hasRound === false && p.welcome && (
+          <div className="banner banner-info fa-welcome" role="note">
+            {p.welcome}
+          </div>
+        )}
         {!review && step && (
           <section className="card fa-capture" aria-labelledby="fa-step-name">
             <div className="fa-progress">

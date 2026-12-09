@@ -190,3 +190,13 @@
 .bar-line .plate-edit-view { margin: 0; padding: 0 4px; }
 .layout-tree { background: var(--surface-2); border-radius: 10px; padding: 10px 14px; font-size: 13px; line-height: 1.5; overflow-x: auto; margin: 6px 0 10px; }
 .layout-move { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+/* Field-app settings per capture profile */
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.seg button { border: 0; background: var(--surface); padding: 6px 14px; font: inherit; font-size: 14px; color: var(--text-2); cursor: pointer; }
+.seg button.is-on { background: var(--accent-soft); color: var(--accent-strong); font-weight: 650; }
+.seg button:focus-visible { box-shadow: var(--focus); outline: none; }
+.profile-settings .field-wide { grid-column: 1 / -1; }
+.profile-settings .is-inherited .input { color: var(--muted); font-style: italic; background: var(--surface-2); }
+.profile-settings .is-override .input,
+.i18n-row.is-override .input { border-color: var(--accent); background: var(--accent-soft); }

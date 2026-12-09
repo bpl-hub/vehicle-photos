@@ -184,3 +184,4 @@
 }
 .fa-vf-guide.is-doc span { top: 20px; }
 .fa-vf-guide.is-line span { bottom: auto; top: calc(100% + 8px); }
+.fa-welcome { white-space: pre-line; margin-bottom: 12px; font-size: 16px; }

@@ -1,6 +1,6 @@
 import type { Env } from '../env';
 import { STEP_IMAGE_EDGES } from '../../shared/types';
-import { OCR_PROVIDERS, DEFAULT_SETTINGS, type AppSettings, type Language, type WorkflowStep, type WorkflowVersion } from '../../shared/types';
+import { OCR_PROVIDERS, DEFAULT_SETTINGS, PROFILE_SETTING_KEYS, type ProfileFieldSettings, type ProfileSettingKey, type AppSettings, type Language, type WorkflowStep, type WorkflowVersion } from '../../shared/types';
 import { badRequest } from '../util';
 
 export async function getSettings(env: Env): Promise<AppSettings> {
@@ -150,4 +150,49 @@ export async function getTranslationOverrides(env: Env): Promise<Record<string, 
   const out: Record<string, Record<string, string>> = {};
   for (const r of results) (out[r.lang] ??= {})[r.key] = r.value;
   return out;
+}
+
+/** A profile's own field-app overrides (null for the default profile or when none are set). */
+export async function getProfileFieldSettings(env: Env, workflowId: string): Promise<ProfileFieldSettings | null> {
+  if (workflowId === 'default') return null;
+  const row = await env.DB.prepare(`SELECT field_settings FROM workflows WHERE id = ?`).bind(workflowId).first<{ field_settings: string | null }>();
+  if (!row?.field_settings) return null;
+  try {
+    const p = JSON.parse(row.field_settings) as Partial<ProfileFieldSettings>;
+    return { settings: p.settings ?? {}, texts: p.texts ?? {} };
+  } catch {
+    return null;
+  }
+}
+
+/** Validate a profile's overrides against the global settings; unknown keys and invalid values are rejected. */
+export function validateProfileFieldSettings(raw: unknown, current: AppSettings, languages: string[], textKeys: readonly string[]): ProfileFieldSettings {
+  const body = (raw ?? {}) as Partial<ProfileFieldSettings>;
+  const settings: ProfileFieldSettings['settings'] = {};
+  const patch: Partial<AppSettings> = {};
+  for (const [k, v] of Object.entries(body.settings ?? {})) {
+    if (!(PROFILE_SETTING_KEYS as readonly string[]).includes(k)) throw badRequest(`Setting ${k} cannot be set per profile.`);
+    if (v === null || v === undefined) continue;
+    (patch as Record<string, unknown>)[k] = v;
+  }
+  const checked = validateSettingsPatch(patch, current);
+  for (const k of Object.keys(patch) as ProfileSettingKey[]) (settings as Record<string, unknown>)[k] = checked[k];
+  if (settings.defaultLanguage !== undefined && !languages.includes(settings.defaultLanguage)) throw badRequest('Default language does not exist.');
+  const texts: ProfileFieldSettings['texts'] = {};
+  for (const [lang, entries] of Object.entries(body.texts ?? {})) {
+    if (!languages.includes(lang)) throw badRequest(`Unknown language ${lang}.`);
+    for (const [key, value] of Object.entries(entries ?? {})) {
+      if (!textKeys.includes(key)) throw badRequest(`Unknown key ${key}.`);
+      if (typeof value !== 'string' || value.length > 300) throw badRequest(`Invalid text for ${key}.`);
+      if (value.trim()) (texts[lang] ??= {})[key] = value.trim();
+    }
+  }
+  return { settings, texts };
+}
+
+export async function saveProfileFieldSettings(env: Env, workflowId: string, value: ProfileFieldSettings) {
+  const empty = Object.keys(value.settings).length === 0 && Object.keys(value.texts).length === 0;
+  await env.DB.prepare(`UPDATE workflows SET field_settings = ? WHERE id = ?`)
+    .bind(empty ? null : JSON.stringify(value), workflowId)
+    .run();
 }
