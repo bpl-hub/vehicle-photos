@@ -24,6 +24,8 @@ export const PERMISSIONS = {
   'storage.view': ['super_admin', 'admin'],
   'storage.manage': ['super_admin'],
   'audit.view': ['super_admin', 'admin'],
+  /** Create / rename / remove the saved history filter cards (shared by everyone). */
+  'filters.manage': ['super_admin'],
   'demo.seed': ['super_admin', 'admin'],
 } as const satisfies Record<string, readonly Role[]>;
 
