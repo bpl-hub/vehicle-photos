@@ -44,6 +44,8 @@ import { buildAuthUrl, clearToken, exchangeCode, loadToken, oauthRedirectUri, sa
 import { syncProfileFolderName, syncRoundFolderName } from '../drive/folders';
 import { publicIdFromSeq } from '../../shared/names';
 import { bangkokDate } from '../../shared/time';
+import { exportStatus, getExportConfig, reserveExport, saveExportConfig, validateExportConfig } from '../services/exports';
+import { EXPORT_FORMATS, EXPORT_LIMITS, type ExportFormat } from '../../shared/exports';
 
 export const admin = new Hono<AppBindings>();
 const baseUrl = (url: string) => new URL(url).origin;
@@ -95,7 +97,8 @@ admin.get('/me', async (c) => {
     permissions: permissionsFor(user.role),
     manageableRoles: manageableRoles(user.role),
     demo: isDemo(c.env),
-    settings: { defaultLanguage: settings.defaultLanguage, exportMaxSets: settings.exportMaxSets, unknownPlateLabel: settings.unknownPlateLabel },
+    settings: { defaultLanguage: settings.defaultLanguage, unknownPlateLabel: settings.unknownPlateLabel },
+    export: can(user.role, 'sets.export') ? await exportStatus(c.env, user) : null,
     today: bangkokDate(Date.now()),
   });
 });
@@ -336,17 +339,24 @@ admin.get('/images/:id/:kind{thumb|display}', requirePermission('sets.view'), as
   return serveImage(c, c.req.param('id'), c.req.param('kind') as CacheKind, false);
 });
 
-// ---------- Excel export (explicit, audited) ----------
+// ---------- Export: Excel / PDF / CSV (explicit, audited, quota-limited) ----------
+admin.get('/exports/status', requirePermission('sets.export'), async (c) => c.json(await exportStatus(c.env, c.get('user'))));
+
 admin.post('/exports', requirePermission('sets.export'), async (c) => {
-  const { setIds } = await readJson<{ setIds: string[] }>(c);
+  const body = await readJson<{ setIds: string[]; format?: ExportFormat }>(c);
+  const format: ExportFormat = body.format ?? 'excel';
+  if (!EXPORT_FORMATS.includes(format)) throw badRequest('ไม่รู้จักรูปแบบไฟล์นี้');
+  const setIds = Array.isArray(body.setIds) ? [...new Set(body.setIds.map(String))] : [];
+  if (setIds.length === 0) throw badRequest('กรุณาเลือกอย่างน้อย 1 ชุด');
+  const cfg = await getExportConfig(c.env);
+  // Cheap size check before loading anything (reserveExport checks again with the real numbers).
+  if (setIds.length > cfg.maxSets[format]) throw badRequest(`ส่งออกแบบนี้ได้สูงสุด ${cfg.maxSets[format]} ชุดต่อครั้ง`);
   const settings = await getSettings(c.env);
-  if (!Array.isArray(setIds) || setIds.length === 0) throw badRequest('กรุณาเลือกอย่างน้อย 1 ชุด');
-  if (setIds.length > settings.exportMaxSets) throw badRequest(`ส่งออกได้สูงสุด ${settings.exportMaxSets} ชุดต่อครั้ง`);
   const user = c.get('user');
   const drive = getDrive(c.env, baseUrl(c.req.url));
   const sets = [];
-  for (const id of [...new Set(setIds)]) {
-    const d = await setDetails(c.env, user, String(id), settings, drive);
+  for (const id of setIds) {
+    const d = await setDetails(c.env, user, id, settings, drive);
     sets.push({
       ...d.set,
       steps: d.steps.map((s) => {
@@ -361,21 +371,52 @@ admin.post('/exports', requirePermission('sets.export'), async (c) => {
       }),
     });
   }
-  const exportId = randomToken(18);
+  const thumbs = sets.reduce((n, s) => n + s.steps.filter((x) => x.image).length, 0);
   const now = Date.now();
-  await c.env.DB.prepare(`INSERT INTO exports (id, user_id, round_ids, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`)
-    .bind(exportId, user.id, JSON.stringify(sets.map((s) => s.id)), now, now + 3600_000)
+  const reserved = await reserveExport(c.env, user, format, sets.length, thumbs, now);
+  const exportId = randomToken(18);
+  await c.env.DB.prepare(`INSERT INTO exports (id, user_id, round_ids, created_at, expires_at, format) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(exportId, user.id, JSON.stringify(sets.map((s) => s.id)), now, now + 3600_000, format)
     .run();
-  await audit(c.env, user, 'sets.export', { type: 'export', id: exportId }, { count: sets.length, publicIds: sets.map((s) => s.publicId) }, clientIp(c), now);
-  return c.json({ exportId, sets });
+  await audit(c.env, user, 'sets.export', { type: 'export', id: exportId }, { format, count: sets.length, thumbs: reserved.thumbs, publicIds: sets.map((s) => s.publicId) }, clientIp(c), now);
+  return c.json({ exportId, format, sets, remainingToday: reserved.remainingToday });
 });
 
+/** Thumbnails only (never full-size photos), and only for Excel/PDF grants. */
 admin.get('/exports/:exportId/images/:imageId', requirePermission('sets.export'), async (c) => {
   const grant = await c.env.DB.prepare(`SELECT * FROM exports WHERE id = ?`).bind(c.req.param('exportId')).first<any>();
-  if (!grant || grant.user_id !== c.get('user').id || grant.expires_at < Date.now()) throw forbidden('Export expired.');
+  if (!grant || grant.user_id !== c.get('user').id || grant.expires_at < Date.now() || grant.format === 'csv') throw forbidden('Export expired.');
   const img = await c.env.DB.prepare(`SELECT round_id FROM images WHERE id = ?`).bind(c.req.param('imageId')).first<any>();
   if (!img || !JSON.parse(grant.round_ids).includes(img.round_id)) throw forbidden();
-  return serveImage(c, c.req.param('imageId'), 'display', true);
+  return serveImage(c, c.req.param('imageId'), 'thumb', true);
+});
+
+admin.get('/export-config', requirePermission('export.manage'), async (c) => {
+  const status = await exportStatus(c.env, c.get('user'));
+  return c.json({ config: await getExportConfig(c.env), systemThumbsUsed: status.systemThumbsUsed, limits: EXPORT_LIMITS });
+});
+
+admin.put('/export-config', requirePermission('export.manage'), async (c) => {
+  const next = validateExportConfig(await readJson<unknown>(c));
+  const user = c.get('user');
+  await saveExportConfig(c.env, next, user.id, Date.now());
+  await audit(c.env, user, 'export.config_updated', { type: 'settings', id: 'export' }, next, clientIp(c));
+  return c.json({ config: next });
+});
+
+/** A member's own exports-per-day. null = use the role's value, 0 = exports off. */
+admin.put('/users/:id/export-quota', requirePermission('export.manage'), async (c) => {
+  const { quota } = await readJson<{ quota: number | null }>(c);
+  const id = c.req.param('id');
+  const value = quota === null || (quota as unknown) === '' ? null : Number(quota);
+  if (value !== null && (!Number.isInteger(value) || value < EXPORT_LIMITS.perDay[0] || value > EXPORT_LIMITS.perDay[1])) {
+    throw badRequest(`ครั้งต่อวันต้องเป็นจำนวนเต็ม ${EXPORT_LIMITS.perDay[0]}–${EXPORT_LIMITS.perDay[1]} หรือเว้นว่าง`);
+  }
+  const target = await c.env.DB.prepare(`SELECT id, export_quota FROM users WHERE id = ? AND deleted_at IS NULL`).bind(id).first<any>();
+  if (!target) throw notFound('User not found.');
+  await c.env.DB.prepare(`UPDATE users SET export_quota = ?, updated_at = ? WHERE id = ?`).bind(value, Date.now(), id).run();
+  await audit(c.env, c.get('user'), 'user.export_quota', { type: 'user', id }, { from: target.export_quota, to: value }, clientIp(c));
+  return c.json({ ok: true, quota: value });
 });
 
 // ---------- Settings ----------
@@ -570,7 +611,7 @@ const ONLINE_WINDOW_MS = 11 * 60_000;
 admin.get('/users', requirePermission('users.manage'), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT u.id, u.username, u.display_name, u.role, u.disabled, u.must_change_password, u.language, u.created_at,
-       COALESCE(u.workflow_id, 'default') AS workflow_id,
+       COALESCE(u.workflow_id, 'default') AS workflow_id, u.export_quota,
        (u.pin_hash IS NOT NULL) AS has_pin,
        (SELECT MAX(last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen_at,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > ?1) AS active_sessions,

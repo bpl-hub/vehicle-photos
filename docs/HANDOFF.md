@@ -12,6 +12,7 @@
 ## ไอเดียรอสร้าง (docs/ideas/)
 ลำดับแนะนำ: A → C → B (B เสี่ยงสุด ทำทีหลังสุด)
 - `ทำ a-saved-filters` · `ทำ c-field-settings-per-profile` · `ทำ b-export-with-quota`
+- B (ส่งออก + โควตา): ทำแล้วบน branch `claude/project-thread-gk9v0k` รอเจ้าของรวม PR แล้วกด Deploy (มี migration 0011) · ผู้ตรวจสอบเปลี่ยนจาก Excel เป็น CSV อย่างเดียวตามค่าเริ่มต้นใหม่
 
 ## รอเจ้าของตัดสิน
 - แสดงสถานะออนไลน์จากการใช้งานจริงแทนการ ping ทุก 3 นาที
