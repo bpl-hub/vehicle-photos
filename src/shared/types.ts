@@ -123,6 +123,10 @@ export interface AppSettings {
   abandonAfterHours: number;
   exportMaxSets: number;
   driveRootFolderId: string;
+  /** Short note shown on the field app's first screen (no set in progress). Empty = none. */
+  welcomeText: string;
+  /** After an in-app shot, show it big with "Retake" / "Next" before moving on. */
+  reviewEachPhoto: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -152,7 +156,36 @@ export const DEFAULT_SETTINGS: AppSettings = {
   abandonAfterHours: 48,
   exportMaxSets: 100,
   driveRootFolderId: '',
+  welcomeText: '',
+  reviewEachPhoto: true,
 };
+
+/** Field-app settings a capture profile may set for itself; anything absent follows the global ("ทั่วไป") value. */
+export const PROFILE_SETTING_KEYS = ['defaultLanguage', 'welcomeText', 'imageDisplayEdge', 'pinLockEnabled', 'pinLockMinutes', 'ocrBlocksDone', 'reviewEachPhoto'] as const;
+export type ProfileSettingKey = (typeof PROFILE_SETTING_KEYS)[number];
+
+export interface ProfileFieldSettings {
+  settings: Partial<Pick<AppSettings, ProfileSettingKey>>;
+  /** Field-app text overrides for this profile: { lang: { key: text } }, on top of the global ones. */
+  texts: Record<string, Record<string, string>>;
+}
+
+/** Global settings + translations with a profile's overrides applied (what the field app uses). */
+export function mergeProfileSettings<S extends Partial<AppSettings>>(
+  base: S,
+  baseTexts: Record<string, Record<string, string>>,
+  profile: ProfileFieldSettings | null,
+): { settings: S; texts: Record<string, Record<string, string>> } {
+  if (!profile) return { settings: base, texts: baseTexts };
+  const settings = { ...base };
+  for (const k of PROFILE_SETTING_KEYS) {
+    const v = profile.settings[k];
+    if (v !== undefined && v !== null) (settings as Record<string, unknown>)[k] = v;
+  }
+  const texts: Record<string, Record<string, string>> = {};
+  for (const lang of new Set([...Object.keys(baseTexts), ...Object.keys(profile.texts)])) texts[lang] = { ...baseTexts[lang], ...profile.texts[lang] };
+  return { settings, texts };
+}
 
 export interface FieldBootstrap {
   user: { id: string; username: string; displayName: string; role: Role; language: string | null; hasPin: boolean };
@@ -161,7 +194,7 @@ export interface FieldBootstrap {
   translations: Record<string, Record<string, string>>;
   settings: Pick<
     AppSettings,
-    'unknownPlateLabel' | 'defaultLanguage' | 'fallbackLanguage' | 'pinLockEnabled' | 'pinLockMinutes' | 'ocrBlocksDone' | 'keepOriginals' | 'imageDisplayEdge' | 'imageOriginalEdge' | 'cameraMaxEdge' | 'ocrHighRes'
+    'unknownPlateLabel' | 'defaultLanguage' | 'fallbackLanguage' | 'pinLockEnabled' | 'pinLockMinutes' | 'ocrBlocksDone' | 'keepOriginals' | 'imageDisplayEdge' | 'imageOriginalEdge' | 'cameraMaxEdge' | 'ocrHighRes' | 'welcomeText' | 'reviewEachPhoto'
   >;
   driveMode: 'google' | 'demo';
   /** False when R2 is not configured: the phone then skips uploading cache copies. */

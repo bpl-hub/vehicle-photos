@@ -275,7 +275,8 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
       const parcelCodes = step.ocr && step.ocrKind === 'parcel' ? await decodeParcelCodes(blob) : null;
       const barCode = step.ocrKind !== 'parcel' && (stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document') ? await decodeSlipBarcode(blob) : null;
       await engine.accept(step.id, blob, 'camera', { captureTime, barCode, parcelCodes });
-      setJustShot({ stepId: step.id, index });
+      // Profiles can turn the photo check off (moves straight on to the next step).
+      if (boot.settings.reviewEachPhoto !== false) setJustShot({ stepId: step.id, index });
     } catch {
       cameraInput.current?.click(); // camera hiccup: fall back to the phone's camera app
     } finally {
@@ -350,6 +351,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
         online={online}
         publicId={s.publicId}
         hasRound={!!s.clientRoundId}
+        welcome={boot.settings.welcomeText}
         canReview={!!s.clientRoundId && engine.doneBlocker(s) !== 'missing'}
         savedPublicId={s.savedPublicId ?? null}
         doneEnabled={engine.canFinish(s)}

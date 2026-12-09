@@ -28,6 +28,9 @@ import {
   publishWorkflow,
   saveSettings,
   validateSettingsPatch,
+  getProfileFieldSettings,
+  validateProfileFieldSettings,
+  saveProfileFieldSettings,
   validateSteps,
 } from '../services/config';
 import { listSets, type HistoryQuery, isRecent } from '../services/history';
@@ -527,6 +530,27 @@ admin.delete('/workflows/:id', requirePermission('config.edit'), async (c) => {
   await c.env.DB.prepare(`UPDATE workflows SET archived_at = ? WHERE id = ?`).bind(Date.now(), id).run();
   await audit(c.env, c.get('user'), 'workflow_profile.archived', { type: 'workflow', id }, undefined, clientIp(c));
   return c.json({ ok: true });
+});
+
+/** A profile's own field-app settings ("ตั้งค่าแอปภาคสนาม" tab). The default profile uses the global settings. */
+admin.get('/workflows/:id/field-settings', requirePermission('config.edit'), async (c) => {
+  const id = c.req.param('id');
+  if (!(await profileExists(c.env, id))) throw notFound('ไม่พบรูปแบบการถ่ายนี้');
+  return c.json((await getProfileFieldSettings(c.env, id)) ?? { settings: {}, texts: {} });
+});
+
+/** Replace a profile's overrides; an empty object = follow "ทั่วไป" for everything. Sets in progress keep what the phone loaded. */
+admin.put('/workflows/:id/field-settings', requirePermission('config.edit'), async (c) => {
+  const id = c.req.param('id');
+  if (id === 'default') throw badRequest('รูปแบบ "ทั่วไป" ใช้ค่ากลาง ตั้งที่ค่ากลางแทน');
+  if (!(await profileExists(c.env, id))) throw notFound('ไม่พบรูปแบบการถ่ายนี้');
+  const body = await readJson<unknown>(c);
+  const langs = (await getLanguages(c.env)).map((l) => l.code);
+  const value = validateProfileFieldSettings(body, await getSettings(c.env), langs, TRANSLATION_KEYS);
+  await saveProfileFieldSettings(c.env, id, value);
+  const textCount = Object.values(value.texts).reduce((n, t) => n + Object.keys(t).length, 0);
+  await audit(c.env, c.get('user'), 'workflow_profile.field_settings', { type: 'workflow', id }, { settings: Object.keys(value.settings), texts: textCount }, clientIp(c));
+  return c.json(value);
 });
 
 // ---------- Saved history filters ("การ์ดตัวกรอง") ----------

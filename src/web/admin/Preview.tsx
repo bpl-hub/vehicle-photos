@@ -11,15 +11,20 @@ export function FieldPreview({
   languages,
   fallbackLanguage,
   initialLang,
+  welcome,
 }: {
   steps: WorkflowStep[];
   overrides: Record<string, Record<string, string>>;
   languages: Language[];
   fallbackLanguage: string;
   initialLang: string;
+  /** Welcome note on the first screen (no set in progress). */
+  welcome?: string;
 }) {
   const [lang, setLang] = useState(initialLang);
-  const [stepIndex, setStepIndex] = useState(0);
+  // -1 = the first screen (no set in progress yet).
+  const [stepIndex, setStepIndex] = useState(welcome ? -1 : 0);
+  const first = stepIndex < 0;
   const t = makeTranslator(overrides, lang, fallbackLanguage);
   const viewSteps = steps.map((s) => ({ id: s.id, label: stepLabel(s.labels, lang, fallbackLanguage), required: s.required, allowUpload: s.allowUpload }));
   const slots: Record<string, Slot> = {};
@@ -42,6 +47,7 @@ export function FieldPreview({
         <label className="field-inline small">
           หน้าจอ
           <select className="input input-sm" value={stepIndex} onChange={(e) => setStepIndex(Number(e.target.value))}>
+            <option value={-1}>หน้าแรก (ยังไม่เริ่มชุด)</option>
             {steps.map((s, i) => (
               <option key={s.id} value={i}>
                 ขั้นตอนที่ {i + 1}
@@ -57,10 +63,12 @@ export function FieldPreview({
           t={t}
           appName={t('app_name')}
           steps={viewSteps}
-          stepIndex={Math.min(stepIndex, steps.length)}
+          stepIndex={first ? steps.length : Math.min(stepIndex, steps.length)}
+          hasRound={!first}
+          welcome={welcome}
           slots={slots}
           online
-          publicId="PF-000123"
+          publicId={first ? null : 'PF-000123'}
           doneEnabled={false}
           doneBlocker="uploading"
           finalize={{ status: 'idle' }}

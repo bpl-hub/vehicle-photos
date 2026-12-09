@@ -4,7 +4,8 @@ import type { BeginImageRequest, CompleteImageRequest, FieldBootstrap } from '..
 import { login, logout, requireSession, validateNewPassword, createPasswordHash, revokeUserSessions } from '../auth/session';
 import { verifyPassword } from '../crypto';
 import { ApiError, badRequest, clientIp, forbidden, notFound, readJson, str } from '../util';
-import { getCurrentWorkflow, getLanguages, getSettings, getTranslationOverrides } from '../services/config';
+import { getCurrentWorkflow, getLanguages, getProfileFieldSettings, getSettings, getTranslationOverrides } from '../services/config';
+import { mergeProfileSettings } from '../../shared/types';
 import { beginImage, completeImage, finalizeRound, roundState } from '../services/rounds';
 import { MAX_CACHE_OBJECT_BYTES, putCache } from '../services/cache';
 import { isDemo } from '../drive';
@@ -31,12 +32,16 @@ field.use('/*', requireSession('field'));
 field.get('/ping', (c) => c.json({ ok: true }));
 
 field.get('/bootstrap', async (c) => {
-  const [workflow, languages, overrides, settings] = await Promise.all([
-    getCurrentWorkflow(c.env, c.get('user').workflowId ?? 'default'),
+  const workflowId = c.get('user').workflowId ?? 'default';
+  const [workflow, languages, globalTexts, globalSettings, profile] = await Promise.all([
+    getCurrentWorkflow(c.env, workflowId),
     getLanguages(c.env),
     getTranslationOverrides(c.env),
     getSettings(c.env),
+    getProfileFieldSettings(c.env, workflowId),
   ]);
+  // The profile's own settings/texts on top of the global ones ("ทั่วไป").
+  const { settings, texts: overrides } = mergeProfileSettings(globalSettings, globalTexts, profile);
   const body: FieldBootstrap = {
     user: { ...c.get('user') },
     workflow,
@@ -55,6 +60,8 @@ field.get('/bootstrap', async (c) => {
       cameraMaxEdge: settings.cameraMaxEdge,
       // Effective only while OCR is switched on.
       ocrHighRes: settings.ocrHighRes && settings.ocrProvider !== 'none',
+      welcomeText: settings.welcomeText,
+      reviewEachPhoto: settings.reviewEachPhoto,
     },
     driveMode: isDemo(c.env) ? 'demo' : 'google',
     cacheEnabled: !!c.env.CACHE,
