@@ -11,6 +11,7 @@ import { createImaging, readExifTime } from './imaging';
 import { useCamera, useWakeLock, Viewfinder, vibrate } from './camera';
 import { usePresence } from '../shared/presence';
 import { decodeParcelCodes, decodeSlipBarcode, warmUpParcelReader } from './barcode';
+import { cleanTypedParcelNo, shouldAskParcel } from './parcelcheck';
 import { playDoneSound, unlockSound } from './sound';
 import { loadSetTimings, saveSetTiming, summarizeTimings } from './timings';
 
@@ -263,6 +264,41 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   /** After an in-app shot: show it big with "Retake" / "Next". The upload already runs in the background. */
   const [justShot, setJustShot] = useState<{ stepId: string; index: number } | null>(null);
   const [flashKey, setFlashKey] = useState(0);
+  /** Parcel label whose QR / barcode could not be read: the operator chooses what to do. */
+  type AcceptMeta = Parameters<CaptureEngine['accept']>[3] & {};
+  const [parcelAsk, setParcelAsk] = useState<{ stepId: string; index: number; blob: Blob; source: 'camera' | 'upload'; meta: AcceptMeta; url: string; review: boolean } | null>(null);
+  /** Steps already warned in this set: after one retake the photo is accepted without asking again. */
+  const warnedSteps = useRef(new Set<string>());
+  useEffect(() => {
+    if (!s.clientRoundId) warnedSteps.current.clear();
+  }, [s.clientRoundId]);
+
+  /** Accept a photo, but first ask about a parcel label that could not be read (once per step). */
+  async function acceptPhoto(blob: Blob, source: 'camera' | 'upload', meta: AcceptMeta, review: boolean) {
+    if (!step) return;
+    const index = s.stepIndex;
+    if (shouldAskParcel(step, meta.parcelCodes ?? null, warnedSteps.current)) {
+      warnedSteps.current.add(step.id);
+      vibrate([60, 80, 60]);
+      setParcelAsk({ stepId: step.id, index, blob, source, meta, url: URL.createObjectURL(blob), review });
+      return;
+    }
+    await engine.accept(step.id, blob, source, meta);
+    if (review) setJustShot({ stepId: step.id, index });
+  }
+
+  async function answerParcelAsk(choice: 'retake' | 'use' | { typed: string }) {
+    const ask = parcelAsk;
+    if (!ask) return;
+    URL.revokeObjectURL(ask.url);
+    setParcelAsk(null);
+    if (choice === 'retake') return; // the step stays on screen; the next unreadable shot is accepted
+    try {
+      await engine.accept(ask.stepId, ask.blob, ask.source, typeof choice === 'object' ? { ...ask.meta, manualParcelNo: choice.typed } : ask.meta);
+    } catch (err) {
+      setNotice((err as Error).message === 'upload_not_allowed' ? t('upload_not_allowed') : t('error_generic'));
+    }
+  }
   useWakeLock(!!s.clientRoundId || camera.status === 'live');
   usePresence('/api/field/ping');
   useEffect(() => {
@@ -281,13 +317,11 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
       const blob = await camera.capture();
       vibrate(30);
       setFlashKey((k) => k + 1);
-      const index = s.stepIndex;
       // Slip steps: decode the barcode on the phone (fast, exact; skipped where unsupported).
       const parcelCodes = step.ocr && step.ocrKind === 'parcel' ? await decodeParcelCodes(blob) : null;
       const barCode = step.ocrKind !== 'parcel' && (stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document') ? await decodeSlipBarcode(blob) : null;
-      await engine.accept(step.id, blob, 'camera', { captureTime, barCode, parcelCodes });
       // Profiles can turn the photo check off (moves straight on to the next step).
-      if (boot.settings.reviewEachPhoto !== false) setJustShot({ stepId: step.id, index });
+      await acceptPhoto(blob, 'camera', { captureTime, barCode, parcelCodes }, boot.settings.reviewEachPhoto !== false);
     } catch {
       cameraInput.current?.click(); // camera hiccup: fall back to the phone's camera app
     } finally {
@@ -314,7 +348,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
       const exifTime = source === 'upload' ? await readExifTime(file) : null;
       const parcelCodes = step.ocr && step.ocrKind === 'parcel' ? await decodeParcelCodes(file) : null;
       const barCode = step.ocrKind !== 'parcel' && (stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document') ? await decodeSlipBarcode(file) : null;
-      await engine.accept(step.id, file, source, { captureTime, exifTime, barCode, parcelCodes });
+      await acceptPhoto(file, source, { captureTime, exifTime, barCode, parcelCodes }, false);
     } catch (err) {
       setNotice((err as Error).message === 'upload_not_allowed' ? t('upload_not_allowed') : t('error_generic'));
     }
@@ -330,6 +364,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
 
   return (
     <>
+      {parcelAsk && <ParcelAsk t={t} url={parcelAsk.url} label={steps[parcelAsk.index]?.label ?? ''} onAnswer={(c) => void answerParcelAsk(c)} />}
       {justShot && s.slots[justShot.stepId]?.previewUrl && (
         <div className="fa-check" role="dialog" aria-modal="true" aria-labelledby="fa-check-title">
           <div className="fa-check-head">
@@ -432,6 +467,68 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
       <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/heic,image/heif,image/webp" hidden onChange={(e) => void onFile(e, 'upload')} />
       {locked && <LockScreen t={t} onUnlocked={() => setLocked(false)} onSignedOut={onSignedOut} />}
     </>
+  );
+}
+
+/**
+ * The parcel label's QR / barcode could not be read on the phone. Never blocks: retake, use the
+ * photo anyway, or type the number (a typed number counts as checked and skips OCR).
+ */
+function ParcelAsk({ t, url, label, onAnswer }: { t: (k: string) => string; url: string; label: string; onAnswer: (c: 'retake' | 'use' | { typed: string }) => void }) {
+  const [typing, setTyping] = useState(false);
+  const [value, setValue] = useState('');
+  const [err, setErr] = useState('');
+  return (
+    <div className="fa-check fa-parcel-ask" role="dialog" aria-modal="true" aria-labelledby="fa-pa-title">
+      <div className="fa-check-head">
+        <span id="fa-pa-title">⚠ {t('parcel_unreadable_title')}</span>
+        <div className="fa-pa-sub">{label}</div>
+      </div>
+      <img className="fa-check-img" src={url} alt="" />
+      {typing ? (
+        <form
+          className="fa-pa-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = cleanTypedParcelNo(value);
+            if (!v) return setErr(t('parcel_no_invalid'));
+            onAnswer({ typed: v });
+          }}
+        >
+          <label className="field">
+            <span>{t('parcel_no_label')}</span>
+            <input
+              className="input fa-pa-input"
+              value={value}
+              autoFocus
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={30}
+              placeholder={t('parcel_no_placeholder')}
+              onChange={(e) => {
+                setValue(e.target.value.toUpperCase());
+                setErr('');
+              }}
+            />
+          </label>
+          {err && <p className="fa-pa-err" role="alert">{err}</p>}
+          <div className="fa-check-actions">
+            <button type="button" className="btn btn-lg" onClick={() => setTyping(false)}>{t('close')}</button>
+            <button className="btn btn-primary btn-lg">{t('save')} →</button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <p className="fa-pa-hint">{t('parcel_unreadable_hint')}</p>
+          <div className="fa-pa-actions">
+            <button type="button" className="btn btn-lg fa-check-retake" onClick={() => onAnswer('retake')}>↺ {t('retake')}</button>
+            <button type="button" className="btn btn-lg" onClick={() => onAnswer('use')}>{t('use_this_photo')}</button>
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => setTyping(true)}>⌨ {t('type_parcel_no')}</button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

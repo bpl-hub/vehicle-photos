@@ -125,7 +125,9 @@
   position: relative; flex: 1; min-height: 38vh; max-height: 58vh;
   border-radius: 16px; overflow: hidden; background: #111; display: grid; place-items: center;
 }
-.fa-vf video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* The whole camera frame is shown (contain, never cropped): what you see is exactly what is saved. */
+.fa-vf video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.fa-vf.is-sized { flex: none; min-height: 0; width: 100%; margin: 0 auto; }
 .fa-vf-msg { position: relative; color: #ddd; }
 .fa-vf-off { color: var(--warn); background: var(--warn-soft); padding: 14px; min-height: 0; flex: 0; text-align: center; }
 .fa-vf-guide {
@@ -214,3 +216,14 @@
 .fa-speed { line-height: 1.4; }
 @keyframes fa-fade { from { opacity: 0; } }
 @keyframes fa-zoom { from { transform: scale(0.4); opacity: 0; } }
+
+/* Parcel label could not be read: retake / use this photo / type the number. */
+.fa-pa-sub { font-size: 14px; font-weight: 500; opacity: 0.8; }
+.fa-pa-hint { margin: 0; text-align: center; font-size: 15px; opacity: 0.9; }
+.fa-pa-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fa-pa-actions .btn { min-height: 60px; font-size: 18px; border-radius: 16px; }
+.fa-pa-actions .btn-primary { grid-column: 1 / -1; }
+.fa-pa-form { display: flex; flex-direction: column; gap: 10px; }
+.fa-pa-form .field span { color: #fff; }
+.fa-pa-input { font-family: var(--mono); font-size: 22px; letter-spacing: 1px; text-transform: uppercase; }
+.fa-pa-err { margin: 0; color: #ffb4a8; }

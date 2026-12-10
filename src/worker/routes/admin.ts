@@ -34,7 +34,7 @@ import {
   validateSteps,
 } from '../services/config';
 import { listSets, type HistoryQuery, isRecent } from '../services/history';
-import { changeVisibility, loadVisibleSet, setDetails, updatePlate, type SetAction } from '../services/sets';
+import { changeImageVisibility, changeVisibility, loadVisibleSet, setDetails, updatePlate, type SetAction } from '../services/sets';
 import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/cache';
 import { audit } from '../services/audit';
 import { connectedAgents, kickAgent, notifyLocalOcr } from '../ocrhub';
@@ -306,6 +306,10 @@ admin.post('/sets/:id/:action{hide|unhide|remove|restore}', async (c) => {
   return c.json({ ok: true });
 });
 
+admin.post('/images/:id/:action{hide|unhide}', requirePermission('sets.hide'), async (c) => {
+  return c.json(await changeImageVisibility(c.env, c.get('user'), c.req.param('id'), c.req.param('action') === 'hide', clientIp(c)));
+});
+
 admin.put('/sets/:id/barcode', requirePermission('sets.editPlate'), async (c) => {
   const { barCode } = await readJson<{ barCode: string }>(c);
   const id = c.req.param('id');
@@ -358,6 +362,7 @@ async function serveImage(c: any, imageId: string, kind: CacheKind, allowOld: bo
   const img = await env.DB.prepare(`SELECT * FROM images WHERE id = ?`).bind(imageId).first();
   if (!img || !img.uploaded_at) throw notFound('Image not available.');
   const round = await loadVisibleSet(env, c.get('user'), img.round_id);
+  if (img.hidden_at && !can(c.get('user').role, 'sets.hide')) throw notFound('Image not available.');
   if (round.drive_trashed_at) throw new ApiError(410, 'drive_trashed', 'รูปของชุดนี้ถูกย้ายไปถังขยะ Drive แล้ว');
   const settings = await getSettings(env);
   const recent = isRecent(round.op_date, settings, Date.now());
@@ -402,7 +407,7 @@ admin.post('/exports', requirePermission('sets.export'), async (c) => {
     sets.push({
       ...d.set,
       steps: d.steps.map((s) => {
-        const active = d.set.driveTrashed ? undefined : s.images.find((i) => i.active && i.uploadedAt);
+        const active = d.set.driveTrashed ? undefined : s.images.find((i) => i.active && i.uploadedAt && !i.hidden);
         return {
           id: s.id,
           label: s.label,

@@ -265,6 +265,8 @@ export interface CompleteImageRequest {
   barCode?: string | null;
   /** Parcel-label photo: barcode / QR code decoded from it on the phone (raw text), if any. */
   parcelCodes?: { barcode?: string | null; qr?: string | null } | null;
+  /** Parcel-label photo: number typed by the operator when nothing could be decoded. */
+  manualParcelNo?: string | null;
 }
 
 export interface CompleteImageResponse {

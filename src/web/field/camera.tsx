@@ -142,11 +142,26 @@ export function Viewfinder({
   flashKey: number;
 }) {
   const { status } = camera;
+  // The box takes the camera frame's own shape (e.g. 9:16 portrait), so the preview shows the
+  // whole frame at the same scale as the saved photo instead of a zoomed-in crop.
+  const [ratio, setRatio] = useState<number | null>(null);
+  useEffect(() => {
+    const v = camera.videoRef.current;
+    if (!v) return;
+    const update = () => v.videoWidth && v.videoHeight && setRatio(v.videoWidth / v.videoHeight);
+    update();
+    v.addEventListener('loadedmetadata', update);
+    v.addEventListener('resize', update);
+    return () => {
+      v.removeEventListener('loadedmetadata', update);
+      v.removeEventListener('resize', update);
+    };
+  }, [camera.videoRef, status]);
   if (status === 'denied' || status === 'unsupported' || status === 'error') {
     return <div className="fa-vf fa-vf-off small">{status === 'denied' ? t('camera_denied') : t('camera_unavailable')}</div>;
   }
   return (
-    <div className="fa-vf">
+    <div className={`fa-vf ${ratio ? 'is-sized' : ''}`} style={ratio ? { aspectRatio: String(ratio) } : undefined}>
       <video
         ref={camera.videoRef}
         playsInline

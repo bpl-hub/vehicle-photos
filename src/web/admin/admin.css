@@ -114,9 +114,12 @@
 .modal-body { padding: 18px 20px 22px; overflow: auto; }
 .set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
 .set-photo { margin: 0; display: flex; flex-direction: column; gap: 6px; }
-.set-photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); }
+.set-photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); }
 .set-photo-missing { aspect-ratio: 4 / 3; display: grid; place-items: center; border-radius: 12px; border: 1px dashed var(--border); color: var(--muted); }
-.set-photo figcaption { display: flex; flex-direction: column; }
+.set-photo figcaption { display: flex; flex-direction: column; gap: 4px; }
+.set-photo.is-hidden img { opacity: 0.45; }
+.photo-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.viewer-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .details { display: flex; flex-direction: column; gap: 14px; }
 .kv { display: grid; grid-template-columns: 170px 1fr; gap: 8px 16px; margin: 0; }
 .kv dt { color: var(--muted); font-size: 13px; }
