@@ -140,3 +140,20 @@ describe('capture profiles (รูปแบบการถ่าย)', () => {
     expect((await testEnv.DB.prepare(`SELECT parent_id FROM demo_drive_files WHERE id = ?`).bind(o.drive_folder_id).first<any>()).parent_id).toBe(after.drive_date_folder_id);
   });
 });
+
+describe('parcel-only profiles (e.g. NODATA)', () => {
+  it('a profile that only reads parcel numbers is flagged so history shows just the parcel number', async () => {
+    const { client: admin } = await loggedIn('admin', 'super_admin');
+    const id = (await admin.json('POST', '/api/admin/workflows', { name: 'NODATA-test' })).body.id;
+    const cur = await admin.json('GET', `/api/admin/workflow?workflowId=${id}`);
+    const base = cur.body.current.steps[0];
+    const steps = [
+      { ...base, id: 'parcel_label', required: true, ocr: true, ocrKind: 'parcel', labels: { th: 'ป้ายพัสดุ', en: 'Parcel' } },
+      { ...base, id: 'box', required: true, ocr: false, labels: { th: 'กล่อง', en: 'Box' } },
+    ];
+    expect((await admin.json('POST', '/api/admin/workflow', { workflowId: id, steps })).status).toBe(200);
+    const list = (await admin.json('GET', '/api/admin/workflows')).body.profiles as { id: string; parcelOnly: boolean }[];
+    expect(list.find((p) => p.id === id)?.parcelOnly).toBe(true);
+    expect(list.find((p) => p.id === 'default')?.parcelOnly).toBe(false);
+  });
+});

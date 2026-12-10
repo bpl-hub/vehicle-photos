@@ -27,10 +27,10 @@ export function History() {
   const [workflowIds, setWorkflowIds] = useState<string[]>([]);
   const [operatorId, setOperatorId] = useState('');
   const [plateFilter, setPlateFilter] = useState('');
-  const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
+  const [profiles, setProfiles] = useState<{ id: string; name: string; parcelOnly?: boolean }[]>([]);
   const [operators, setOperators] = useState<{ id: string; display_name: string; username: string; workflow_id: string }[]>([]);
   useEffect(() => {
-    api<{ profiles: { id: string; name: string }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
+    api<{ profiles: { id: string; name: string; parcelOnly?: boolean }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
     api<{ operators: any[] }>('GET', '/api/admin/operators').then((r) => setOperators(r.operators), () => undefined);
   }, []);
   /** Tick a new set of profiles; a chosen person outside them is cleared. */
@@ -118,6 +118,10 @@ export function History() {
   }, [load]);
 
   const rows = data?.rows ?? [];
+  /** Profiles that only read parcel numbers (e.g. NODATA). Their rows show just "เลขพัสดุ". */
+  const parcelOnlyIds = new Set(profiles.filter((p) => p.parcelOnly).map((p) => p.id));
+  const parcelRows = rows.filter((r) => parcelOnlyIds.has(r.workflowId ?? 'default')).length;
+  const plateHeader = rows.length > 0 && parcelRows === rows.length ? 'เลขพัสดุ' : parcelRows > 0 ? 'ทะเบียนรถ / เลขพัสดุ' : 'ทะเบียนรถ';
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pages, Math.floor(offset / pageSize) + 1);
@@ -415,7 +419,7 @@ export function History() {
                 </th>
                 <th>เริ่มรอบ</th>
                 <th>รหัสชุดรูป</th>
-                <th>ทะเบียนรถ</th>
+                <th>{plateHeader}</th>
                 <th>ผู้ถ่าย</th>
                 <th>รูป</th>
                 <th>การจัดเก็บ</th>
@@ -438,6 +442,7 @@ export function History() {
                   onView={() => setViewing(r.id)}
                   onDetails={() => setDetails(r.id)}
                   onDelete={me.can('sets.remove') ? () => setDeleting([r.id]) : undefined}
+                  parcelOnly={parcelOnlyIds.has(r.workflowId ?? 'default')}
                   profileName={profiles.length > 1 ? profiles.find((p) => p.id === r.workflowId)?.name : undefined}
                   canEditPlate={me.can('sets.editPlate')}
                   onParcelSaved={(parcelNo) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none', parcelCheck: parcelNo ? 'ok' : 'missing' } : x)) } : d))}
@@ -607,8 +612,11 @@ function Row({
   onPlateSaved,
   onBarSaved,
   onParcelSaved,
+  parcelOnly,
 }: {
   r: SetRow;
+  /** Set taken with a parcel-only profile (e.g. NODATA): show just the parcel number. */
+  parcelOnly?: boolean;
   checked: boolean;
   onCheck: () => void;
   onView: () => void;
@@ -628,6 +636,22 @@ function Row({
       </td>
       <td className="nowrap">{formatBangkok(r.startedAt)}</td>
       <td className="mono nowrap">{r.publicId}</td>
+      {parcelOnly ? (
+        <td className="nowrap">
+          <div className="parcel-main">
+            {canEditPlate && r.status !== 'open' ? (
+              <PlateEdit kind="parcel" setId={r.id} plate={r.parcelNo ?? null} placeholder="—" onSaved={(p) => onParcelSaved?.(p)} />
+            ) : (
+              <span className="mono">{r.parcelNo ?? '—'}</span>
+            )}
+          </div>
+          {r.parcelCheck && r.parcelCheck !== 'ok' && (
+            <div className="small">
+              <ParcelCheckPill check={r.parcelCheck} reads={r.parcelReads} />
+            </div>
+          )}
+        </td>
+      ) : (
       <td className="nowrap">
         {canEditPlate && r.status !== 'open' ? (
           <PlateEdit setId={r.id} plate={r.plate} placeholder={r.plateDisplay} onSaved={(p) => onPlateSaved?.(p)} />
@@ -666,6 +690,7 @@ function Row({
           </span>
         )}
       </td>
+      )}
       <td>
         {r.operator.name}
         {profileName && <div className="small muted">{profileName}</div>}

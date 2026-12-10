@@ -36,6 +36,15 @@ export interface WorkflowStep {
 export type OcrKind = 'plate' | 'document' | 'parcel';
 export const OCR_KINDS: OcrKind[] = ['plate', 'document', 'parcel'];
 
+/**
+ * A profile that only reads parcel numbers (e.g. NODATA): it has a parcel-OCR step and no
+ * plate/slip OCR step. History then shows just the parcel number for its sets.
+ */
+export function isParcelOnly(steps: readonly { ocr: boolean; ocrKind?: OcrKind }[]): boolean {
+  const kinds = steps.filter((s) => s.ocr).map((s) => s.ocrKind ?? 'plate');
+  return kinds.includes('parcel') && kinds.every((k) => k === 'parcel');
+}
+
 export type StepGuide = 'none' | 'plate' | 'slip' | 'slip_line';
 export const SMALL_IMAGE_EDGE = 960;
 export const STEP_IMAGE_EDGES = [640, 800, 960, 1280, 1600, 1920, 2048] as const;
