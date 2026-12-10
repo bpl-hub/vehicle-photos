@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { readDocument, readParcel, readPlate, shutdown } from './plate.mjs';
 import { selfUpdate } from './update.mjs';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const cfgFile = new URL('./config.json', import.meta.url);
 const exampleFile = new URL('./config.example.json', import.meta.url);
 
@@ -256,6 +256,15 @@ console.log(`Local OCR v${VERSION} — เชื่อมต่อ ${SERVER}`);
 console.log('กำลังเตรียม OpenCV + Tesseract (ครั้งแรกอาจใช้เวลาสักครู่)…');
 let failures = 0;
 let announcedIdle = false;
+// Idle back-off (1.9.0): without the live doorbell, a computer that has had nothing to do for a
+// while asks less often (x2 after 10 minutes, x4 after 30, at most every 2 minutes). Any job
+// resets it. Saves free daily requests / database reads at night and on quiet days.
+let idleSince = 0;
+function idleSeconds(pollSeconds) {
+  const idleMin = idleSince ? (Date.now() - idleSince) / 60_000 : 0;
+  const factor = idleMin >= 30 ? 4 : idleMin >= 10 ? 2 : 1;
+  return Math.max(pollSeconds, Math.min(120, pollSeconds * factor));
+}
 // Self-update check: at start, then every 3 hours, and only between jobs. config.json "autoUpdate": false turns it off.
 const AUTO_UPDATE = cfg.autoUpdate !== false && process.env.VP_AUTO_UPDATE !== '0';
 let nextUpdateCheck = 0;
@@ -274,7 +283,7 @@ while (!stopping) {
   }
   try {
     bell.rang = false; // this ask covers any ring so far
-    const { job, pollSeconds, pushPollSeconds } = await (await api('POST', '/api/ocr-agent/poll', {})).json();
+    const { job, pollSeconds, pushPollSeconds, retrySeconds } = await (await api('POST', '/api/ocr-agent/poll', {})).json();
     failures = 0;
     // Only servers that have the doorbell send pushPollSeconds.
     if (PUSH && pushPollSeconds && !bell.started) connectBell();
@@ -284,10 +293,16 @@ while (!stopping) {
         console.log(`[${now()}] พร้อมทำงาน — รอป้ายใหม่ (${live ? `แจ้งสดทาง WebSocket · ถามเผื่อทุก ${Math.round(pushPollSeconds / 60)} นาที` : `ถามทุก ${pollSeconds} วินาที`})`);
         announcedIdle = true;
       }
-      await waitForWork((live ? pushPollSeconds : pollSeconds) * 1000);
+      if (!idleSince) idleSince = Date.now();
+      let wait = live ? pushPollSeconds : idleSeconds(pollSeconds);
+      // A plate is waiting for the primary computer (this one is a backup), or one this computer
+      // failed a moment ago: the server says when it becomes ours, so look again then.
+      if (retrySeconds) wait = Math.min(wait, retrySeconds);
+      await waitForWork(wait * 1000);
       continue;
     }
     announcedIdle = false;
+    idleSince = 0;
     try {
       const img = Buffer.from(await (await api('GET', job.imageUrl)).arrayBuffer());
       if (job.kind === 'parcel') {

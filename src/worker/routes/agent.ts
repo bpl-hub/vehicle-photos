@@ -5,7 +5,7 @@ import { getSettings } from '../services/config';
 import { applyOcrResult, ocrImageResponse, parcelOcrFailed, resultFromText, SKIP_PLATE_SCORE } from '../services/ocr';
 import type { OcrKind } from '../../shared/types';
 import { getDrive } from '../drive';
-import { connectAgent } from '../ocrhub';
+import { connectAgent, notifyLocalOcr } from '../ocrhub';
 
 /**
  * API for Local OCR computers ("agents"). Agents PULL work: any number of computers can
@@ -14,7 +14,7 @@ import { connectAgent } from '../ocrhub';
  * switched off mid-job simply lets the lease expire and another one takes over.
  * Auth: a per-computer token created in the dashboard (only its SHA-256 is stored).
  */
-type AgentVars = { Bindings: Env; Variables: { agent: { id: string; name: string } } };
+type AgentVars = { Bindings: Env; Variables: { agent: { id: string; name: string; role: number } } };
 export const agent = new Hono<AgentVars>();
 
 const LEASE_MS = 5 * 60_000;
@@ -24,6 +24,10 @@ const LEASE_MS = 5 * 60_000;
  */
 export const PUSH_POLL_SECONDS = 300;
 const MAX_LOCAL_ATTEMPTS = 5;
+/** Backup 1 waits this long for the primary (backup 2 twice as long). */
+export const BACKUP_DELAY_MS = 20_000;
+/** After failing a plate, a computer leaves it to the others this long before trying again itself. */
+const SELF_RETRY_MS = 60_000;
 
 agent.use('/*', async (c, next) => {
   const auth = c.req.header('Authorization') ?? '';
@@ -38,7 +42,7 @@ agent.use('/*', async (c, next) => {
       .bind(now, clientIp(c), (c.req.header('X-Agent-Version') ?? '').slice(0, 40), row.id)
       .run();
   }
-  c.set('agent', { id: row.id, name: row.name });
+  c.set('agent', { id: row.id, name: row.name, role: Number(row.role ?? 0) });
   await next();
 });
 
@@ -56,19 +60,27 @@ agent.post('/poll', async (c) => {
   const settings = await getSettings(c.env);
   const now = Date.now();
   const a = c.get('agent');
+  const role = Math.max(0, Math.min(2, a.role));
+  // Primary/backup: a plate becomes available to backup N only after N x 20 s, so the primary
+  // gets it first and a backup steps in when the primary is off (or busy). A plate this computer
+  // just failed to read is left to the others for a minute before it tries again itself.
+  const readyBy = now - role * BACKUP_DELAY_MS;
   const claim = () =>
     c.env.DB.prepare(
       `UPDATE jobs SET status = 'local_running', agent_id = ?1, next_run_at = ?2 + ?3, attempts = attempts + 1, updated_at = ?2
        WHERE id = (SELECT id FROM (
-                     -- Two index range reads (kind, status[, next_run_at]). One "status = 'local' OR ..."
-                     -- read every OCR job kept for 7 days on each poll and used up D1's free daily reads.
-                     SELECT id, created_at FROM jobs WHERE kind = 'ocr' AND status = 'local'
+                     -- Each branch is one short walk on idx_jobs_kind_status (kind, status, next_run_at)
+                     -- that stops at the first match: a few rows read however many jobs are kept.
+                     SELECT * FROM (SELECT id, next_run_at AS t FROM jobs
+                       WHERE kind = 'ocr' AND status = 'local' AND next_run_at <= ?4 AND (agent_id IS NULL OR agent_id != ?1 OR next_run_at <= ?5)
+                       ORDER BY next_run_at LIMIT 1)
                      UNION ALL
-                     SELECT id, created_at FROM jobs WHERE kind = 'ocr' AND status = 'local_running' AND next_run_at < ?2
-                   ) ORDER BY created_at LIMIT 1)
+                     SELECT * FROM (SELECT id, next_run_at AS t FROM jobs
+                       WHERE kind = 'ocr' AND status = 'local_running' AND next_run_at < ?2 ORDER BY next_run_at LIMIT 1)
+                   ) ORDER BY t LIMIT 1)
        RETURNING id, ref_id, payload, attempts`,
     )
-      .bind(a.id, now, LEASE_MS)
+      .bind(a.id, now, LEASE_MS, readyBy, now - SELF_RETRY_MS)
       .first<any>();
   let job = await claim();
   // Skip plate photos of sets whose dispatch slip was already read confidently.
@@ -83,7 +95,19 @@ agent.post('/poll', async (c) => {
   const pollSeconds = settings.agentPollSeconds;
   // pushPollSeconds: how often to ask while the doorbell socket is connected (older computers ignore it).
   const pushPollSeconds = c.env.OCR_HUB ? Math.max(pollSeconds, PUSH_POLL_SECONDS) : null;
-  if (!job) return c.json({ job: null, pollSeconds, pushPollSeconds });
+  if (!job) {
+    // Plates are waiting but not for this computer yet (it is a backup and the primary was rung
+    // too): come back when the first one is due (1.9.0+) instead of at the next timed ask.
+    // MIN on the index: one row read.
+    // Also covers a plate this computer just failed (it may try again after SELF_RETRY_MS).
+    let retrySeconds: number | null = null;
+    const w = await c.env.DB.prepare(`SELECT MIN(next_run_at) AS t FROM jobs WHERE kind = 'ocr' AND status = 'local'`).first<{ t: number | null }>();
+    if (w?.t != null) {
+      const dueInMs = w.t > readyBy ? w.t - readyBy : SELF_RETRY_MS;
+      retrySeconds = Math.max(2, Math.min(pollSeconds, Math.ceil(dueInMs / 1000) + 1));
+    }
+    return c.json({ job: null, pollSeconds, pushPollSeconds, retrySeconds });
+  }
   const kind = JSON.parse(job.payload ?? '{}').kind ?? 'plate';
   const round = await c.env.DB.prepare(`SELECT public_id FROM rounds WHERE id = ?`).bind(job.ref_id).first<any>();
   return c.json({
@@ -121,16 +145,21 @@ agent.post('/jobs/:id/result', async (c) => {
   if (body.error) {
     const dead = job.attempts >= MAX_LOCAL_ATTEMPTS;
     await c.env.DB.batch([
-      c.env.DB.prepare(`UPDATE jobs SET status = ?, agent_id = NULL, last_error = ?, next_run_at = ?, updated_at = ? WHERE id = ?`).bind(
+      // Back in the queue with agent_id = the computer that failed: the backups may take it at once
+      // (ready time set back past their wait), this computer itself only after SELF_RETRY_MS.
+      c.env.DB.prepare(`UPDATE jobs SET status = ?, agent_id = ?, last_error = ?, next_run_at = ?, updated_at = ? WHERE id = ?`).bind(
         dead ? 'failed' : 'local',
+        dead ? null : a.id,
         `${a.name}: ${String(body.error).slice(0, 300)}`,
-        now + 30_000,
+        now - 2 * BACKUP_DELAY_MS,
         now,
         job.id,
       ),
       ...(dead && (JSON.parse(job.payload ?? '{}').kind ?? 'plate') !== 'parcel' ? [c.env.DB.prepare(`UPDATE rounds SET ocr_status = 'failed' WHERE id = ?`).bind(job.ref_id)] : []),
     ]);
     if (dead && JSON.parse(job.payload ?? '{}').kind === 'parcel') await parcelOcrFailed(c.env, job.ref_id, now);
+    // Let the other computers (backups) know there is a plate to try right away.
+    if (!dead) await notifyLocalOcr(c.env);
     return c.json({ ok: true, retry: !dead });
   }
   const raw = String(body.text ?? '').slice(0, 2000);

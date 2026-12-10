@@ -183,6 +183,11 @@ export async function ocrImageResponse(env: Env, drive: DriveClient, img: any): 
 }
 
 // ---------- providers ----------
+/** Google Vision can be called at all (key set, or a test stand-in). */
+export function visionConfigured(env: Env) {
+  return !!visionOverride || !!env.GOOGLE_VISION_API_KEY;
+}
+
 export async function googleVision(env: Env, kind: OcrKind, src: { url?: string; bytes?: () => Promise<ArrayBuffer> }): Promise<OcrResult> {
   if (visionOverride) return visionOverride(env, src, kind);
   if (!env.GOOGLE_VISION_API_KEY) throw new Error('GOOGLE_VISION_API_KEY is not configured.');

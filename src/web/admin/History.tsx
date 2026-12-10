@@ -965,8 +965,35 @@ function SetDetails({ id, onClose, onChanged }: { id: string; onClose: () => voi
                 >
                   อ่านด้วย Local OCR
                 </button>
+                {d.vision?.configured && (
+                  <button
+                    className="btn btn-sm btn-urgent"
+                    disabled={busy || d.vision.used >= d.vision.cap}
+                    title="ใช้ตอนป้ายด่วนและคอม Local OCR ปิดหมด · ทีละชุด"
+                    onClick={async () => {
+                      if (!confirm('ส่งชุดนี้ให้ Google Vision อ่านตอนนี้? (ใช้โควตา Vision 1–2 ครั้ง)')) return;
+                      setMsg('');
+                      try {
+                        await api('POST', `/api/admin/sets/${id}/ocr`, { target: 'vision' });
+                        setMsg('ส่งให้ Google Vision แล้ว ผลจะขึ้นภายในไม่กี่วินาที');
+                        setTimeout(reload, 4000);
+                      } catch (err) {
+                        setMsg((err as Error).message);
+                      }
+                    }}
+                  >
+                    ⚡ ส่ง Google Vision (ด่วน)
+                  </button>
+                )}
                 {d.plate.source === 'manual' && <span className="small muted">ทะเบียนนี้แก้มือแล้ว ผล OCR ใหม่จะไม่ทับ</span>}
               </div>
+            )}
+            {me.can('sets.editPlate') && d.set.status !== 'open' && d.vision?.configured && (
+              <p className="small muted">
+                {d.vision.used >= d.vision.cap
+                  ? `โควตา Vision เดือนนี้ถึงเพดานแล้ว (${d.vision.used.toLocaleString()} / ${d.vision.cap.toLocaleString()})`
+                  : `ปุ่มด่วนใช้โควตา Vision 1–2 ครั้ง (เดือนนี้ใช้ไป ${d.vision.used.toLocaleString()} / ${d.vision.cap.toLocaleString()}) · ทีละชุดเท่านั้น สำหรับป้ายด่วนตอนคอม OCR ปิดหมด`}
+              </p>
             )}
             {d.plate.history.length > 0 && (
               <ul className="history-list small">
