@@ -8,7 +8,7 @@
 | `a-saved-filters.md` | การ์ดตัวกรองรูปแบบการถ่าย | ✅ อยู่ใน main (PR #1) | migration `0011_saved_filters` |
 | `b-export-with-quota.md` | ส่งออก Excel/PDF/CSV + โควตา + ล็อกสิทธิ์ | ✅ อยู่ใน main (PR #2) | migration `0011_export_quota` · ผู้ตรวจสอบเหลือ CSV อย่างเดียวตามค่าเริ่มต้นใหม่ |
 | `c-field-settings-per-profile.md` | ตั้งค่าภาคสนามแยกตามรูปแบบการถ่าย | ✅ อยู่ใน main (8087aa6) | migration `0014_profile_field_settings` (`workflows.field_settings`) |
-| `d-field-done-feedback.md` | หน้างานกดเสร็จสิ้น เร็ว/ชัด/มีเสียง | ⏳ รอทำ | ทำได้อิสระ แตะหน้างานเป็นหลัก |
+| `d-field-done-feedback.md` | หน้างานกดเสร็จสิ้น เร็ว/ชัด/มีเสียง | 🟡 PR #8 รอรวม + Deploy | ไม่มี migration · ค่าใหม่ `doneSound` ใน field_settings |
 | `e-usage-stats.md` | สถิติโควตาวันนี้ + ย้อนหลัง + ค่าเฉลี่ย | ⏳ รอทำ | เฟส 1 ไม่ต้องใช้โทเค็น เฟส 2 ต้องให้เจ้าของใส่โทเค็นเอง |
 | `f-telegram-alerts.md` | เตือนโควตาเป็นระดับ 50/70/90/100% + คาดการณ์ + ฉุกเฉินซ้ำ ผ่าน Telegram | ⏳ ทางเลือก (เจ้าของแนะนำให้ทำ) | คนทำตัดสินใจเองว่าจะทำไหม ทำควบกับ E ได้ ไม่ต้องรอ |
 ก่อนเริ่มให้ถามเจ้าของ 1 บรรทัดว่า A/B/C ที่อยู่ใน main ถูก Deploy ขึ้นจริงแล้วหรือยัง (ผมตรวจไม่ได้จากรีโป)

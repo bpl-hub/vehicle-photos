@@ -111,7 +111,30 @@ export interface EngineDeps {
   /** False when the server has no R2 cache: skip uploading cache copies. */
   cacheEnabled?: boolean;
   stepLabel: (step: WorkflowVersion['steps'][number]) => string;
+  /** Timing of a saved set, measured on this phone only (never sent to the server). */
+  onSetTiming?: (t: SetTiming) => void;
+  /** Result of a "Done" press: plays the sound in the app. */
+  onFinalizeResult?: (ok: boolean) => void;
 }
+
+/** Where the time goes, per photo, in ms: ask server → upload to Drive → server acknowledges. */
+export interface PhotoTiming {
+  begin: number;
+  upload: number;
+  complete: number;
+  /** From taking the photo until "Saved" (includes waiting in the queue). */
+  total: number;
+}
+
+export interface SetTiming {
+  at: number;
+  photos: PhotoTiming[];
+  /** "Done" tap until the server confirmed the set. */
+  finalize: number;
+}
+
+/** How long the "Saved" screen stays before going back to step 1 (a tap closes it sooner). */
+export const SAVED_SCREEN_MS = 2000;
 
 export interface EngineState {
   workflow: WorkflowVersion;
@@ -159,6 +182,8 @@ export class CaptureEngine {
   /** Serialises store writes for the round record. */
   private chain: Promise<unknown> = Promise.resolve();
   private disposed = false;
+  /** Per-photo timings of the current round (local only, for measuring speed on the phone). */
+  private photoTimes = new Map<string, PhotoTiming>();
 
   constructor(
     private deps: EngineDeps,
@@ -268,6 +293,7 @@ export class CaptureEngine {
     if (source === 'upload' && !step.allowUpload) throw new Error('upload_not_allowed');
 
     if (!this.round) {
+      this.photoTimes.clear();
       // The internal round ID is created when the first image is accepted.
       this.round = {
         clientRoundId: this.uuid(),
@@ -371,14 +397,23 @@ export class CaptureEngine {
     if (!round.serverRoundId) return;
     this.state = { ...this.state, finalize: { status: 'pending' } };
     this.emit();
+    const t0 = this.now();
     try {
       await this.deps.transport.finalize(round.serverRoundId, round.finalizeKey);
     } catch (e) {
       // Keep the round exactly as it is; the operator can retry.
       this.state = { ...this.state, finalize: { status: 'failed', error: (e as ErrorLike)?.message ?? 'error' } };
       this.emit();
+      this.deps.onFinalizeResult?.(false);
       return;
     }
+    this.deps.onFinalizeResult?.(true);
+    try {
+      this.deps.onSetTiming?.({ at: t0, photos: [...this.photoTimes.values()], finalize: this.now() - t0 });
+    } catch {
+      /* measuring must never break saving */
+    }
+    this.photoTimes.clear();
     // Success: only now reset to the first step of a fresh round.
     for (const slot of Object.values(this.state.slots)) if (slot.previewUrl) this.revokeObjectURL(slot.previewUrl);
     const ids = Object.values(round.slots).map((s) => s.localId).filter(Boolean) as string[];
@@ -388,10 +423,23 @@ export class CaptureEngine {
     this.state = { ...this.emptyState(this.latestWorkflow), flash: 'set_saved', savedPublicId: round.publicId ?? null };
     this.emit();
     if (this.flashTimer) clearTimeout(this.flashTimer);
-    this.flashTimer = setTimeout(() => {
-      this.state = { ...this.state, flash: null };
-      this.emit();
-    }, 3500);
+    this.flashTimer = setTimeout(() => this.dismissFlash(), SAVED_SCREEN_MS);
+  }
+
+  /** Close the "Saved" screen (tap on "Next vehicle" or after SAVED_SCREEN_MS). */
+  dismissFlash() {
+    if (this.flashTimer) clearTimeout(this.flashTimer);
+    this.flashTimer = null;
+    if (!this.state.flash) return;
+    this.state = { ...this.state, flash: null };
+    this.emit();
+  }
+
+  /** Close the "Not saved" screen without retrying (the set stays as it is). */
+  dismissFailure() {
+    if (this.state.finalize.status !== 'failed') return;
+    this.state = { ...this.state, finalize: { status: 'idle' } };
+    this.emit();
   }
 
   dispose() {
@@ -496,6 +544,8 @@ export class CaptureEngine {
       }
       await this.deps.store.putImage({ ...stored!, status: 'uploading' });
 
+      const tBegin = this.now();
+      let tBeginDone = tBegin;
       // Ask the server for upload targets WHILE the photo is being prepared (saves a round trip).
       const [prepared, begin] = await Promise.all([
         this.deps.imaging.prepare(img.blob, { original: this.deps.needOriginal?.(step) ?? false }).catch((e) => {
@@ -514,7 +564,10 @@ export class CaptureEngine {
             exifTime: img.exifTime,
           },
           ctrl.signal,
-        ),
+        ).then((r) => {
+          tBeginDone = this.now();
+          return r;
+        }),
       ]);
       if (!stillActive()) return;
       if (!round.serverRoundId) {
@@ -567,12 +620,20 @@ export class CaptureEngine {
                 this.deps.transport.putCache(begin.image.id, 'display', rendered.display),
               ]),
         ]);
+        const tUploaded = this.now();
         const done = await this.deps.transport.complete(
           begin.image.id,
           { displayFileId, originalFileId, displayBytes: rendered.display.size, originalBytes: uploads.original ? prepared.original.size : undefined, barCode: img.barCode ?? undefined, parcelCodes: img.parcelCodes ?? undefined },
           ctrl.signal,
         );
         if (!done.active || !this.isActive(localId)) return;
+        const tDone = this.now();
+        this.photoTimes.set(stepId, {
+          begin: tBeginDone - tBegin,
+          upload: tUploaded - tBeginDone,
+          complete: tDone - tUploaded,
+          total: Number.isFinite(img.acceptedAt) ? Math.max(0, tDone - img.acceptedAt) : tDone - tBegin,
+        });
         // Acknowledged: now (and only now) the full-size local copy can go.
         await this.deps.store.putImage({ ...stored!, blob: null, thumb: rendered.thumb, status: 'uploaded', serverImageId: begin.image.id, error: undefined });
         this.memBlobs.delete(localId);
