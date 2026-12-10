@@ -47,9 +47,13 @@ agent.post('/poll', async (c) => {
   const claim = () =>
     c.env.DB.prepare(
       `UPDATE jobs SET status = 'local_running', agent_id = ?1, next_run_at = ?2 + ?3, attempts = attempts + 1, updated_at = ?2
-       WHERE id = (SELECT id FROM jobs WHERE kind = 'ocr'
-                     AND (status = 'local' OR (status = 'local_running' AND next_run_at < ?2))
-                   ORDER BY created_at LIMIT 1)
+       WHERE id = (SELECT id FROM (
+                     -- Two index range reads (kind, status[, next_run_at]). One "status = 'local' OR ..."
+                     -- read every OCR job kept for 7 days on each poll and used up D1's free daily reads.
+                     SELECT id, created_at FROM jobs WHERE kind = 'ocr' AND status = 'local'
+                     UNION ALL
+                     SELECT id, created_at FROM jobs WHERE kind = 'ocr' AND status = 'local_running' AND next_run_at < ?2
+                   ) ORDER BY created_at LIMIT 1)
        RETURNING id, ref_id, payload, attempts`,
     )
       .bind(a.id, now, LEASE_MS)

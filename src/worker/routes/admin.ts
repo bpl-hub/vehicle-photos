@@ -1005,7 +1005,9 @@ admin.get('/ocr/status', requirePermission('sets.view'), async (c) => {
   const { results: agents } = await c.env.DB.prepare(
     `SELECT id, name, disabled, created_at, last_seen_at, last_ip, version, jobs_done FROM ocr_agents ORDER BY created_at`,
   ).all<any>();
-  const { results: queue } = await c.env.DB.prepare(`SELECT status, COUNT(*) AS n FROM jobs WHERE kind = 'ocr' AND status != 'done' GROUP BY status`).all<any>();
+  // Listed statuses (not "!= 'done'") so the index skips the finished jobs instead of reading them all.
+  const { results: queue } = await c.env.DB.prepare(
+    `SELECT status, COUNT(*) AS n FROM jobs WHERE kind = 'ocr' AND status IN ('pending', 'running', 'local', 'local_running', 'wait_quota', 'failed') GROUP BY status`).all<any>();
   const onlineMs = onlineWindowMs(settings);
   // What each computer is reading right now, and the latest automatic results (who read what).
   const { results: working } = await c.env.DB.prepare(

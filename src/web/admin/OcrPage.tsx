@@ -74,7 +74,10 @@ export function OcrPage() {
   }
   useEffect(() => {
     void load().catch((e) => setMsg({ ok: false, text: e.message }));
-    const t = setInterval(() => void load().catch(() => undefined), 15_000);
+    // Refresh only while the page is on screen: a tab left open in the background must not use up D1 reads.
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void load().catch(() => undefined);
+    }, 15_000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
