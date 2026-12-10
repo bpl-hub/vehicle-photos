@@ -165,7 +165,14 @@ export async function getTranslationOverrides(env: Env): Promise<Record<string, 
 /** A profile's own field-app overrides (null for the default profile or when none are set). */
 export async function getProfileFieldSettings(env: Env, workflowId: string): Promise<ProfileFieldSettings | null> {
   if (workflowId === 'default') return null;
-  const row = await env.DB.prepare(`SELECT field_settings FROM workflows WHERE id = ?`).bind(workflowId).first<{ field_settings: string | null }>();
+  let row: { field_settings: string | null } | null;
+  try {
+    row = await env.DB.prepare(`SELECT field_settings FROM workflows WHERE id = ?`).bind(workflowId).first<{ field_settings: string | null }>();
+  } catch (e) {
+    // Never let per-profile overrides break the field app: fall back to the global settings.
+    console.error('profile field settings unavailable', e);
+    return null;
+  }
   if (!row?.field_settings) return null;
   try {
     const p = JSON.parse(row.field_settings) as Partial<ProfileFieldSettings>;
