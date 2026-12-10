@@ -11,6 +11,8 @@ export const ORIGIN = 'http://test.local';
 const pending: Promise<unknown>[] = [];
 
 export class Client {
+  /** Pass a metered env (see d1meter.ts) to count D1 rows read by the requests. */
+  constructor(public env: Env = testEnv) {}
   cookies = new Map<string, { value: string; path: string }>();
 
   async req(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -29,7 +31,7 @@ export class Client {
         headers: h,
         body: body === undefined ? undefined : body instanceof ArrayBuffer ? body : JSON.stringify(body),
       }),
-      testEnv,
+      this.env,
       { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext,
     );
     // Run background work (waitUntil) to completion so tests are deterministic.

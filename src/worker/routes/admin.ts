@@ -37,9 +37,10 @@ import { listSets, type HistoryQuery, isRecent } from '../services/history';
 import { changeVisibility, loadVisibleSet, setDetails, updatePlate, type SetAction } from '../services/sets';
 import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/cache';
 import { audit } from '../services/audit';
+import { connectedAgents, kickAgent, notifyLocalOcr } from '../ocrhub';
 import { processJobs } from '../services/maintenance';
 import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound, trashSelected } from '../services/drivetrash';
-import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
+import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionConfigured, visionPeriod, visionUsage } from '../services/ocr';
 import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
@@ -198,7 +199,10 @@ admin.get('/sets', requirePermission('sets.view'), async (c) => {
 
 admin.get('/sets/:id', requirePermission('sets.view'), async (c) => {
   const settings = await getSettings(c.env);
-  return c.json(await setDetails(c.env, c.get('user'), c.req.param('id'), settings, getDrive(c.env, baseUrl(c.req.url))));
+  const details = await setDetails(c.env, c.get('user'), c.req.param('id'), settings, getDrive(c.env, baseUrl(c.req.url)));
+  // For the "send to Google Vision (urgent)" button: this month's use (1 row read).
+  const vision = { configured: visionConfigured(c.env), used: await visionUsage(c.env), cap: visionCap(settings) };
+  return c.json({ ...details, vision });
 });
 
 // (Registered before the :action route, whose pattern would also match "drive-restore".)
@@ -1003,12 +1007,14 @@ admin.get('/ocr/status', requirePermission('sets.view'), async (c) => {
   const settings = await getSettings(c.env);
   const now = Date.now();
   const { results: agents } = await c.env.DB.prepare(
-    `SELECT id, name, disabled, created_at, last_seen_at, last_ip, version, jobs_done FROM ocr_agents ORDER BY created_at`,
+    `SELECT id, name, disabled, role, created_at, last_seen_at, last_ip, version, jobs_done FROM ocr_agents ORDER BY created_at`,
   ).all<any>();
   // Listed statuses (not "!= 'done'") so the index skips the finished jobs instead of reading them all.
   const { results: queue } = await c.env.DB.prepare(
     `SELECT status, COUNT(*) AS n FROM jobs WHERE kind = 'ocr' AND status IN ('pending', 'running', 'local', 'local_running', 'wait_quota', 'failed') GROUP BY status`).all<any>();
   const onlineMs = onlineWindowMs(settings);
+  // Computers with the WebSocket doorbell open ask only every few minutes, so "connected" also counts as online.
+  const connected = new Set(agents.length ? await connectedAgents(c.env) : []);
   // What each computer is reading right now, and the latest automatic results (who read what).
   const { results: working } = await c.env.DB.prepare(
     `SELECT j.agent_id, r.public_id FROM jobs j JOIN rounds r ON r.id = j.ref_id
@@ -1026,7 +1032,7 @@ admin.get('/ocr/status', requirePermission('sets.view'), async (c) => {
     mode: settings.ocrProvider,
     visionKeyConfigured: !!c.env.GOOGLE_VISION_API_KEY,
     vision: { used: await visionUsage(c.env, now), cap: visionCap(settings), free: settings.visionMonthlyFree, capPct: settings.visionCapPct, period: visionPeriod(now).slice(7) },
-    agents: agents.map((a) => ({ ...a, online: !a.disabled && !!a.last_seen_at && now - a.last_seen_at < onlineMs, working: workingBy.get(a.id) ?? null })),
+    agents: agents.map((a) => ({ ...a, online: !a.disabled && ((!!a.last_seen_at && now - a.last_seen_at < onlineMs) || connected.has(a.id)), push: connected.has(a.id), working: workingBy.get(a.id) ?? null })),
     queue: Object.fromEntries(queue.map((q) => [q.status, q.n])),
     pollSeconds: settings.agentPollSeconds,
   });
@@ -1045,11 +1051,22 @@ admin.post('/ocr/agents', requirePermission('drive.manage'), async (c) => {
 });
 
 admin.patch('/ocr/agents/:id', requirePermission('drive.manage'), async (c) => {
-  const { disabled } = await readJson<{ disabled: boolean }>(c);
+  const body = await readJson<{ disabled?: boolean; role?: number }>(c);
+  if (body.role !== undefined) {
+    // 0 = primary, 1 = backup 1, 2 = backup 2 (see BACKUP_DELAY_MS in routes/agent.ts).
+    const role = Number(body.role);
+    if (![0, 1, 2].includes(role)) throw badRequest('role must be 0 (primary), 1 or 2 (backup).');
+    await c.env.DB.prepare(`UPDATE ocr_agents SET role = ? WHERE id = ?`).bind(role, c.req.param('id')).run();
+    await audit(c.env, c.get('user'), 'ocr.agent_role', { type: 'ocr_agent', id: c.req.param('id') }, { role }, clientIp(c));
+    if (body.disabled === undefined) return c.json({ ok: true });
+  }
+  const { disabled } = body;
   await c.env.DB.prepare(`UPDATE ocr_agents SET disabled = ? WHERE id = ?`).bind(disabled ? 1 : 0, c.req.param('id')).run();
   if (disabled) {
     // Give its leased jobs back to the queue immediately.
-    await c.env.DB.prepare(`UPDATE jobs SET status = 'local', agent_id = NULL WHERE agent_id = ? AND status = 'local_running'`).bind(c.req.param('id')).run();
+    await c.env.DB.prepare(`UPDATE jobs SET status = 'local', agent_id = NULL, next_run_at = ? WHERE agent_id = ? AND status = 'local_running'`).bind(Date.now() - 60_000, c.req.param('id')).run();
+    await kickAgent(c.env, c.req.param('id'));
+    await notifyLocalOcr(c.env);
   }
   await audit(c.env, c.get('user'), disabled ? 'ocr.agent_disabled' : 'ocr.agent_enabled', { type: 'ocr_agent', id: c.req.param('id') }, undefined, clientIp(c));
   return c.json({ ok: true });
@@ -1058,9 +1075,11 @@ admin.patch('/ocr/agents/:id', requirePermission('drive.manage'), async (c) => {
 admin.delete('/ocr/agents/:id', requirePermission('drive.manage'), async (c) => {
   const id = c.req.param('id');
   await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE jobs SET status = 'local', agent_id = NULL WHERE agent_id = ? AND status = 'local_running'`).bind(id),
+    c.env.DB.prepare(`UPDATE jobs SET status = 'local', agent_id = NULL, next_run_at = ? WHERE agent_id = ? AND status = 'local_running'`).bind(Date.now() - 60_000, id),
     c.env.DB.prepare(`DELETE FROM ocr_agents WHERE id = ?`).bind(id),
   ]);
+  await kickAgent(c.env, id);
+  await notifyLocalOcr(c.env);
   await audit(c.env, c.get('user'), 'ocr.agent_deleted', { type: 'ocr_agent', id }, undefined, clientIp(c));
   return c.json({ ok: true });
 });
@@ -1079,16 +1098,24 @@ admin.post('/ocr/send-to-local', requirePermission('sets.editPlate'), async (c) 
     await c.env.DB.prepare(`UPDATE rounds SET ocr_status = 'waiting_local' WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).run();
   }
   await audit(c.env, c.get('user'), 'ocr.sent_to_local', {}, { count: results.length }, clientIp(c), now);
+  if (results.length) await notifyLocalOcr(c.env);
   return c.json({ moved: results.length });
 });
 
-/** Read one set's plate again (target 'auto' follows the OCR mode; 'local' forces Local OCR). */
+/**
+ * Read one set's plate again. target 'auto' follows the OCR mode; 'local' forces Local OCR;
+ * 'vision' sends this one set to Google Vision now (urgent, by hand, never in bulk; within the monthly cap).
+ */
 admin.post('/sets/:id/ocr', requirePermission('sets.editPlate'), async (c) => {
-  const { target, bulk } = await readJson<{ target?: 'auto' | 'local'; bulk?: boolean }>(c).catch(() => ({ target: 'auto' as const, bulk: false }));
+  const { target, bulk } = await readJson<{ target?: 'auto' | 'local' | 'vision'; bulk?: boolean }>(c).catch(() => ({ target: 'auto' as const, bulk: false }));
   const id = c.req.param('id');
   const round = await loadVisibleSet(c.env, c.get('user'), id);
   const settings = await getSettings(c.env);
-  if (settings.ocrProvider === 'none' && target !== 'local') throw badRequest('เปิดใช้การอ่านป้ายทะเบียนก่อน (หน้า อ่านป้ายทะเบียน)');
+  if (target === 'vision') {
+    if (bulk) throw badRequest('ส่ง Google Vision ได้ทีละชุดเท่านั้น');
+    if (!visionConfigured(c.env)) throw badRequest('ยังไม่ได้ใส่ GOOGLE_VISION_API_KEY');
+    if ((await visionUsage(c.env)) >= visionCap(settings)) throw badRequest('โควต้า Google Vision เดือนนี้ถึงเพดานแล้ว');
+  } else if (settings.ocrProvider === 'none' && target !== 'local') throw badRequest('เปิดใช้การอ่านป้ายทะเบียนก่อน (หน้า อ่านป้ายทะเบียน)');
   let wf = await getWorkflow(c.env, round.workflow_version_id);
   let ocrSteps = (wf?.steps ?? []).filter((s) => s.ocr).map((s) => s.id);
   if (!ocrSteps.length) {
@@ -1120,7 +1147,7 @@ admin.post('/sets/:id/ocr', requirePermission('sets.editPlate'), async (c) => {
     ...imgs.map((img) =>
       c.env.DB.prepare(
         `INSERT INTO jobs (kind, ref_id, payload, status, attempts, next_run_at, created_at, updated_at) VALUES ('ocr', ?, ?, ?, 0, ?, ?, ?)`,
-      ).bind(id, JSON.stringify({ imageId: img.id, force: true, kind: kindOf(img.step_id) }), target === 'local' ? 'local' : 'pending', now, now, now),
+      ).bind(id, JSON.stringify({ imageId: img.id, force: true, kind: kindOf(img.step_id), ...(target === 'vision' ? { via: 'vision' } : {}) }), target === 'local' ? 'local' : 'pending', now, now, now),
     ),
   ]);
   if (target !== 'local') {
@@ -1130,6 +1157,8 @@ admin.post('/sets/:id/ocr', requirePermission('sets.editPlate'), async (c) => {
     } catch {
       /* tests */
     }
+  } else {
+    await notifyLocalOcr(c.env);
   }
   await audit(c.env, c.get('user'), 'ocr.rerun', { type: 'set', id }, { target: target ?? 'auto' }, clientIp(c), now);
   return c.json({ ok: true });

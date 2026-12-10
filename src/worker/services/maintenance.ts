@@ -5,12 +5,13 @@ import { ensureDateFolder, ensureProfileFolder, ensureReplacedFolder, moveRoundT
 import type { DriveClient } from '../drive/types';
 import { getSettings } from './config';
 import { claimDueJobs, completeJob, failJob, enqueue, type JobRow } from './jobs';
-import { aiForThai, applyOcrResult, parcelOcrFailed, decideRoute, googleVision, ocrImageResponse, resultFromText, signedImageUrl, SKIP_PLATE_SCORE, visionCap, visionUsage, type OcrKind } from './ocr';
+import { aiForThai, applyOcrResult, parcelOcrFailed, decideRoute, googleVision, ocrImageResponse, reserveVisionCall, resultFromText, signedImageUrl, SKIP_PLATE_SCORE, visionCap, visionUsage, type OcrKind } from './ocr';
 import { evictCache, getCache } from './cache';
 import { audit } from './audit';
 import { runTrashJob } from './drivetrash';
+import { notifyLocalOcr } from '../ocrhub';
 
-export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl = ''): Promise<void | 'deferred'> {
+export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl = ''): Promise<void | 'deferred' | 'local'> {
   if (job.kind === 'rename_folder') {
     await syncRoundFolderName(env, drive, job.ref_id);
     return;
@@ -43,14 +44,14 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
     const settings = await getSettings(env);
     const round = await env.DB.prepare(`SELECT * FROM rounds WHERE id = ?`).bind(job.ref_id).first<any>();
     if (!round) return;
-    const { imageId, force, kind = 'plate' } = JSON.parse(job.payload ?? '{}') as { imageId: string; force?: boolean; kind?: OcrKind };
+    const { imageId, force, kind = 'plate', via } = JSON.parse(job.payload ?? '{}') as { imageId: string; force?: boolean; kind?: OcrKind; via?: 'vision' };
     if (kind === 'parcel') {
       // Parcel labels: ocr_status is about the plate, so it is left alone here.
-      if (settings.ocrProvider === 'none' || (round.parcel_no_source === 'manual' && !force)) {
+      if ((settings.ocrProvider === 'none' && via !== 'vision') || (round.parcel_no_source === 'manual' && !force)) {
         await parcelOcrFailed(env, round.id);
         return;
       }
-    } else if (settings.ocrProvider === 'none' || (round.plate_source === 'manual' && !force)) {
+    } else if ((settings.ocrProvider === 'none' && via !== 'vision') || (round.plate_source === 'manual' && !force)) {
       await env.DB.prepare(`UPDATE rounds SET ocr_status = 'skipped' WHERE id = ?`).bind(round.id).run();
       return;
     }
@@ -59,7 +60,8 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
     // The slip was already read confidently: no need to spend a Vision call on the plate photo.
     if (kind === 'plate' && !force && round.plate_source === 'ocr' && (round.plate_ocr_score ?? 0) >= SKIP_PLATE_SCORE) return;
     const now = Date.now();
-    const route = await decideRoute(env, settings, now);
+    // "Send to Google Vision" (one urgent set, by hand): Vision whatever the mode, still within the monthly cap.
+    const route = via === 'vision' ? ((await reserveVisionCall(env, settings, now)) ? 'vision' : 'wait_quota') : await decideRoute(env, settings, now);
     if (route === 'off') return;
     if (route === 'local' || route === 'wait_quota') {
       // Hand over to the Local OCR computers (they pull work), or park until quota is available.
@@ -68,7 +70,7 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
         env.DB.prepare(`UPDATE jobs SET status = ?, agent_id = NULL, next_run_at = ?, updated_at = ? WHERE id = ?`).bind(status, now, now, job.id),
         ...(kind === 'parcel' ? [] : [env.DB.prepare(`UPDATE rounds SET ocr_status = ? WHERE id = ?`).bind(route === 'local' ? 'waiting_local' : 'waiting_quota', round.id)]),
       ]);
-      return 'deferred';
+      return route === 'local' ? 'local' : 'deferred';
     }
     let result;
     try {
@@ -101,16 +103,20 @@ export async function processJobs(env: Env, limit = 10, baseUrl = '') {
   const drive = getDrive(env, baseUrl);
   const jobs = await claimDueJobs(env, limit);
   let done = 0;
+  let toLocal = 0;
   for (const job of jobs) {
     try {
       const r = await runJob(env, drive, job, baseUrl || env.PUBLIC_BASE_URL || '');
-      if (r !== 'deferred') await completeJob(env, job.id);
+      if (r === 'local') toLocal++;
+      else if (r !== 'deferred') await completeJob(env, job.id);
       done++;
     } catch (e) {
       console.error(`Job ${job.id} (${job.kind}) failed`, e);
       await failJob(env, job, e);
     }
   }
+  // One ring for the whole batch: connected Local OCR computers ask for the new plates now.
+  if (toLocal) await notifyLocalOcr(env);
   return { claimed: jobs.length, done };
 }
 
@@ -129,12 +135,20 @@ export async function markAbandoned(env: Env, hours: number, now = Date.now()) {
   return r.meta.changes;
 }
 
+/**
+ * Finished background jobs (OCR, Drive renames/moves) are kept this long for troubleshooting.
+ * Pending, running, waiting and failed jobs are never removed here, and the results themselves
+ * (plates, bar and parcel numbers) live on the set (rounds), not in jobs.
+ */
+export const DONE_JOB_RETENTION_MS = 86400_000;
+
 export async function cleanupExpired(env: Env, now = Date.now()) {
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)`).bind(now, now - 7 * 86400_000),
     env.DB.prepare(`DELETE FROM exports WHERE expires_at < ?`).bind(now),
     env.DB.prepare(`DELETE FROM login_attempts WHERE updated_at < ?`).bind(now - 86400_000),
-    env.DB.prepare(`DELETE FROM jobs WHERE status = 'done' AND updated_at < ?`).bind(now - 7 * 86400_000),
+    // Index idx_jobs_status_updated: reads only the expired rows, not every finished job.
+    env.DB.prepare(`DELETE FROM jobs WHERE status = 'done' AND updated_at < ?`).bind(now - DONE_JOB_RETENTION_MS),
   ]);
 }
 

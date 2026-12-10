@@ -6,6 +6,11 @@ export interface Env {
    */
   CACHE?: R2Bucket;
   ASSETS?: Fetcher;
+  /**
+   * Optional "doorbell" for Local OCR computers (Durable Object OcrHub, WebSocket push).
+   * Without it, computers simply keep asking for work on a timer as before.
+   */
+  OCR_HUB?: DurableObjectNamespace<import('./ocrhub').OcrHub>;
 
   /** 'google' (production) or 'demo' (explicitly labelled demo mode, emulated Drive). */
   DRIVE_MODE: string;

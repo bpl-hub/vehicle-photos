@@ -41,6 +41,9 @@ export function ocrSourceLabel(source: string): string {
   return source;
 }
 
+/** Local OCR computer roles: 0 = primary, 1/2 = backups (wait 20 s / 40 s for the primary). */
+const ROLE_LABEL = ['เครื่องหลัก', 'สำรอง 1', 'สำรอง 2'];
+
 const QUEUE_LABEL: Record<string, string> = {
   pending: 'รอเริ่ม',
   running: 'กำลังส่ง Vision',
@@ -75,10 +78,27 @@ export function OcrPage() {
   useEffect(() => {
     void load().catch((e) => setMsg({ ok: false, text: e.message }));
     // Refresh only while the page is on screen: a tab left open in the background must not use up D1 reads.
+    // Every 15 s for the first 10 minutes on screen, then every 60 s; coming back to the tab refreshes at once.
+    let shownAt = Date.now();
+    let last = Date.now();
     const t = setInterval(() => {
-      if (document.visibilityState === 'visible') void load().catch(() => undefined);
+      if (document.visibilityState !== 'visible') return;
+      const every = Date.now() - shownAt > 10 * 60_000 ? 60_000 : 15_000;
+      if (Date.now() - last < every - 500) return;
+      last = Date.now();
+      void load().catch(() => undefined);
     }, 15_000);
-    return () => clearInterval(t);
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') return;
+      shownAt = Date.now();
+      last = Date.now();
+      void load().catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -201,6 +221,13 @@ export function OcrPage() {
         <p className="small muted">
           เปิดคอมเครื่องไหนก็ได้ที่ติดตั้งโปรแกรมไว้ เครื่องจะมารับป้ายไปอ่านเอง มีกี่เครื่องก็ได้ ระบบไม่ให้สองเครื่องอ่านป้ายเดียวกัน ถ้าปิดเครื่องกลางคัน เครื่องอื่นจะรับต่อภายใน 5 นาที
         </p>
+        <div className="banner banner-info small">
+          <strong>เครื่องหลัก / สำรอง</strong>
+          <br />
+          ป้ายใหม่ไปที่ <b>เครื่องหลัก</b> ก่อน · ถ้าเครื่องหลักไม่รับใน 20 วินาที (ปิดอยู่/งานล้น) หรืออ่านแล้วเกิดข้อผิดพลาด <b>สำรอง 1</b> รับแทน · สำรอง 2 รอ 40 วินาที
+          <br />
+          ถ้าปิดทุกเครื่อง ป้ายรอในคิว เปิดเครื่องไหนก่อนก็อ่านต่อให้เอง · <b>ไม่ส่ง Google Vision อัตโนมัติ</b> (ใช้โหมด “Local OCR อย่างเดียว”)
+        </div>
         <div className="banner banner-ok small agent-update">
           <span>
             <strong>อัปเดตเครื่องเดิม</strong> (เฉพาะเวอร์ชันต่ำกว่า 1.4.0 · 1.4.0 ขึ้นไปไม่ต้องดาวน์โหลด แค่เปิด start จากโฟลเดอร์เดิม โปรแกรมอัปเดตเอง): ปิดโปรแกรม → ดาวน์โหลดไฟล์นี้ → แตกไฟล์ทับโฟลเดอร์เดิม (แทนที่ทั้งหมด) → เปิด start จากโฟลเดอร์เดิม ไม่ต้องใส่ token ใหม่
@@ -214,6 +241,7 @@ export function OcrPage() {
             <thead>
               <tr>
                 <th>เครื่อง</th>
+                <th>หน้าที่</th>
                 <th>สถานะ</th>
                 <th>ติดต่อล่าสุด</th>
                 <th>กำลังอ่าน</th>
@@ -226,6 +254,22 @@ export function OcrPage() {
               {st.agents.map((a: any) => (
                 <tr key={a.id} className={a.disabled ? 'muted' : ''}>
                   <td><strong>{a.name}</strong></td>
+                  <td>
+                    <select
+                      className="input"
+                      aria-label={`หน้าที่ของ ${a.name}`}
+                      value={a.role ?? 0}
+                      disabled={!canManage}
+                      style={{ minWidth: 120, padding: "4px 8px", fontWeight: (a.role ?? 0) === 0 ? 600 : undefined }}
+                      onChange={(e) => void run(() => api('PATCH', `/api/admin/ocr/agents/${a.id}`, { role: Number(e.target.value) }), () => `ตั้ง ${a.name} เป็น${ROLE_LABEL[Number(e.target.value)]}แล้ว`)}
+                    >
+                      {ROLE_LABEL.map((l, i) => (
+                        <option key={i} value={i}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
                   <td>{a.disabled ? <span className="pill">ปิดใช้งาน</span> : a.online ? <span className="pill pill-ok">● เปิดอยู่</span> : <span className="pill">ออฟไลน์</span>}</td>
                   <td className="small">{a.last_seen_at ? formatBangkok(a.last_seen_at) : 'ยังไม่เคยเชื่อมต่อ'}</td>
                   <td>{a.working ? <span className="pill pill-info"><span className="spinner" aria-hidden /> {a.working}</span> : <span className="muted small">ว่าง</span>}</td>
@@ -256,7 +300,7 @@ export function OcrPage() {
               ))}
               {st.agents.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="empty">ยังไม่มีคอม Local OCR</td>
+                  <td colSpan={8} className="empty">ยังไม่มีคอม Local OCR</td>
                 </tr>
               )}
             </tbody>
