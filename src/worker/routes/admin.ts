@@ -351,6 +351,8 @@ admin.put('/sets/:id/plate', requirePermission('sets.editPlate'), async (c) => {
 });
 
 // ---------- Images (recent sets only) ----------
+// An image id's file never changes once uploaded (a retake is a new image id), so browsers may
+// keep it for a day: opening the same photo again costs no Worker request, D1 read or Drive call.
 async function serveImage(c: any, imageId: string, kind: CacheKind, allowOld: boolean) {
   const env = c.env;
   const img = await env.DB.prepare(`SELECT * FROM images WHERE id = ?`).bind(imageId).first();
@@ -365,13 +367,13 @@ async function serveImage(c: any, imageId: string, kind: CacheKind, allowOld: bo
   const cached = (await getCache(env, imageId, kind)) ?? (kind === 'thumb' ? await getCache(env, imageId, 'display') : null);
   if (cached) {
     return new Response(cached.body, {
-      headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600', 'X-Image-Source': 'cache' },
+      headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400, immutable', 'X-Image-Source': 'cache' },
     });
   }
   if (!recent && !allowOld) throw new ApiError(404, 'not_cached', 'รูปนี้ไม่อยู่ในแคชแล้ว กรุณาเปิดชุดใน Drive');
   const res = await getDrive(env, baseUrl(c.req.url)).download(img.drive_display_file_id);
   return new Response(res.body, {
-    headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600', 'X-Image-Source': 'drive' },
+    headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400, immutable', 'X-Image-Source': 'drive' },
   });
 }
 
@@ -706,7 +708,7 @@ async function clearLoginLocks(env: AppBindings['Bindings'], username: string) {
 /** Presence ping: the auth middleware refreshes the session's last-seen time. */
 admin.get('/ping', (c) => c.json({ ok: true }));
 
-/** A device counts as "online now" if its session was seen within this window (pings every 3 min, written every 5). */
+/** A device counts as "online now" if its session was seen within this window (pings every 5.5 min, written every 5). */
 const ONLINE_WINDOW_MS = 11 * 60_000;
 
 admin.get('/users', requirePermission('users.manage'), async (c) => {

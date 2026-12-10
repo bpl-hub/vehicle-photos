@@ -4,6 +4,10 @@ import type { AppSettings, OcrProvider } from '../../shared/types';
 import { formatBangkok } from '../../shared/time';
 import { useMe } from './context';
 import { addFileToZip } from './zip';
+import { isIdle, onWake, trackActivity } from '../shared/activity';
+
+/** How often the OCR page refreshes itself while someone is looking at it. */
+const OCR_REFRESH_MS = 60_000;
 
 /** Download the Local OCR program with this computer's config.json already inside. */
 async function downloadAgentZip(name: string, token: string) {
@@ -77,27 +81,32 @@ export function OcrPage() {
   }
   useEffect(() => {
     void load().catch((e) => setMsg({ ok: false, text: e.message }));
-    // Refresh only while the page is on screen: a tab left open in the background must not use up D1 reads.
-    // Every 15 s for the first 10 minutes on screen, then every 60 s; coming back to the tab refreshes at once.
-    let shownAt = Date.now();
+    // Refresh only while the page is on screen AND someone is using it: a tab left open in the
+    // background, or on a desk with nobody there (10 min without input), must not use up
+    // Worker requests and D1 reads. Every 60 s; coming back to the tab or moving the mouse /
+    // touching the screen after being idle refreshes at once.
+    trackActivity();
     let last = Date.now();
+    const refresh = () => {
+      last = Date.now();
+      void load().catch(() => undefined);
+    };
     const t = setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      const every = Date.now() - shownAt > 10 * 60_000 ? 60_000 : 15_000;
-      if (Date.now() - last < every - 500) return;
-      last = Date.now();
-      void load().catch(() => undefined);
+      if (document.visibilityState !== 'visible' || isIdle()) return;
+      if (Date.now() - last < OCR_REFRESH_MS - 500) return;
+      refresh();
     }, 15_000);
+    const offWake = onWake(() => {
+      if (document.visibilityState === 'visible') refresh();
+    });
     const onVis = () => {
-      if (document.visibilityState !== 'visible') return;
-      shownAt = Date.now();
-      last = Date.now();
-      void load().catch(() => undefined);
+      if (document.visibilityState === 'visible') refresh();
     };
     document.addEventListener('visibilitychange', onVis);
     return () => {
       clearInterval(t);
       document.removeEventListener('visibilitychange', onVis);
+      offWake();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -359,7 +368,7 @@ export function OcrPage() {
 
       <section className="card section">
         <h2>ผลการอ่านล่าสุด</h2>
-        <p className="small muted">ใครอ่านป้ายไหน: Google Vision หรือคอมเครื่องไหน (อัปเดตทุก 15 วินาที)</p>
+        <p className="small muted">ใครอ่านป้ายไหน: Google Vision หรือคอมเครื่องไหน (อัปเดตทุก 1 นาที ขณะมีคนใช้งานหน้าจอ)</p>
         <div className="table-scroll">
           <table className="table table-compact">
             <thead>
