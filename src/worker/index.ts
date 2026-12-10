@@ -119,6 +119,9 @@ export function resetDemoFlag() {
   demoUsersChecked = false;
 }
 
+// Durable Object classes must be exported from the Worker's main module.
+export { OcrHub } from './ocrhub';
+
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {

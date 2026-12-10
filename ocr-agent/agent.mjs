@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { readDocument, readParcel, readPlate, shutdown } from './plate.mjs';
 import { selfUpdate } from './update.mjs';
 
-const VERSION = '1.7.1';
+const VERSION = '1.8.0';
 const cfgFile = new URL('./config.json', import.meta.url);
 const exampleFile = new URL('./config.example.json', import.meta.url);
 
@@ -150,8 +150,107 @@ async function api(method, path, body) {
   return res;
 }
 
+// ---------- "Doorbell" (1.8.0+): a WebSocket that tells this computer when a plate is waiting ----------
+// The socket only carries a wake-up message; the job itself is still claimed with /poll, so two
+// computers never read the same plate. While it is open we ask the server only every few minutes
+// (instead of every 30 s), which saves most of the free daily requests and database reads.
+// If it drops, we go back to normal polling and reconnect with a growing delay.
+// config.json "push": false (or VP_PUSH=0) turns it off.
+const PUSH = cfg.push !== false && process.env.VP_PUSH !== '0' && typeof WebSocket === 'function';
+const bell = { ws: null, open: false, rang: false, wake: null, fails: 0, timer: null, pinger: null, lastPong: 0, started: false, stopped: false };
+
+function ring() {
+  bell.rang = true;
+  bell.wake?.();
+}
+
+/** Sleep up to ms, but wake early when the doorbell rings or the connection drops. */
+function waitForWork(ms) {
+  if (bell.rang) { bell.rang = false; return Promise.resolve(); }
+  return new Promise((done) => {
+    const t = setTimeout(finish, ms);
+    function finish() { clearTimeout(t); bell.wake = null; bell.rang = false; done(); }
+    bell.wake = finish;
+  });
+}
+
+function connectBell() {
+  if (bell.stopped) return;
+  bell.started = true;
+  let openedAt = 0;
+  let ws;
+  try {
+    ws = new WebSocket(`${SERVER.replace(/^http/, 'ws')}/api/ocr-agent/ws`, { headers });
+  } catch (e) {
+    return retryBell(e.message);
+  }
+  bell.ws = ws;
+  // Node does not always fire "close" when the connection could not be made (only "error"),
+  // and a half-open connect could hang: end() runs exactly once for whichever comes first.
+  let ended = false;
+  const connectTimer = setTimeout(() => end(1006), 30_000);
+  ws.addEventListener('open', () => {
+    clearTimeout(connectTimer);
+    openedAt = Date.now();
+    bell.open = true;
+    bell.lastPong = Date.now();
+    if (bell.fails > 0 || !bell.announced) console.log(`[${now()}] ต่อสายแจ้งงานแบบสด (WebSocket) แล้ว — มีป้ายใหม่จะได้ทันที`);
+    bell.announced = true;
+    // Keep-alive: the server answers "ping" without waking up (free). No answer for 3 minutes = dead line.
+    bell.pinger = setInterval(() => {
+      if (Date.now() - bell.lastPong > 180_000) { try { ws.close(); } catch { /* */ } end(1006); return; }
+      try { ws.send('ping'); } catch { /* closing */ }
+    }, 60_000);
+  });
+  ws.addEventListener('message', (e) => {
+    const text = String(e.data);
+    if (text === 'pong') { bell.lastPong = Date.now(); return; }
+    bell.lastPong = Date.now();
+    let msg = {};
+    try { msg = JSON.parse(text); } catch { /* ignore */ }
+    // "hello" after (re)connecting: check once for anything queued while we were away.
+    if (msg.type === 'work' || msg.type === 'hello') ring();
+  });
+  ws.addEventListener('error', () => { if (!openedAt) end(1006); });
+  ws.addEventListener('close', (e) => end(e.code));
+  function end(code) {
+    if (ended) return;
+    ended = true;
+    clearTimeout(connectTimer);
+    if (!openedAt) { try { ws.close(); } catch { /* */ } }
+    const wasOpen = bell.open;
+    bell.open = false;
+    bell.ws = null;
+    clearInterval(bell.pinger);
+    if (bell.stopped) return;
+    if (openedAt && Date.now() - openedAt > 60_000) bell.fails = 0; // it worked for a while: start the delays over
+    if (code === 4001) console.error(`[${now()}] เครื่องนี้ถูกปิดใช้งานในแดชบอร์ด`);
+    if (wasOpen) console.log(`[${now()}] สายแจ้งงานหลุด (${code}) — กลับไปถามตามรอบปกติระหว่างต่อใหม่`);
+    if (wasOpen) bell.wake?.(); // ask once now, then poll normally until it is back
+    retryBell();
+  }
+}
+
+function retryBell(reason) {
+  if (bell.stopped) return;
+  bell.fails++;
+  // 5 s, 10 s, 20 s … up to 30 minutes (e.g. a server without the doorbell).
+  const wait = Math.min(1800, 5 * 2 ** Math.min(bell.fails - 1, 9));
+  if (reason) console.error(`[${now()}] ต่อสายแจ้งงานไม่ได้ (${reason}) — ลองใหม่ใน ${wait} วินาที`);
+  clearTimeout(bell.timer);
+  bell.timer = setTimeout(connectBell, wait * 1000);
+}
+
+function stopBell() {
+  bell.stopped = true;
+  clearTimeout(bell.timer);
+  clearInterval(bell.pinger);
+  try { bell.ws?.close(); } catch { /* */ }
+  bell.wake?.();
+}
+
 let stopping = false;
-process.on('SIGINT', () => { stopping = true; console.log('\nกำลังหยุด…'); });
+process.on('SIGINT', () => { stopping = true; console.log('\nกำลังหยุด…'); stopBell(); });
 
 console.log(`Local OCR v${VERSION} — เชื่อมต่อ ${SERVER}`);
 console.log('กำลังเตรียม OpenCV + Tesseract (ครั้งแรกอาจใช้เวลาสักครู่)…');
@@ -165,6 +264,7 @@ while (!stopping) {
     nextUpdateCheck = Date.now() + 3 * 3600_000;
     try {
       if (await selfUpdate(SERVER, VERSION, (m) => console.log(`[${now()}] ${m}`))) {
+        stopBell();
         await shutdown();
         process.exit(0); // the start script starts the new version in a few seconds
       }
@@ -173,11 +273,18 @@ while (!stopping) {
     }
   }
   try {
-    const { job, pollSeconds } = await (await api('POST', '/api/ocr-agent/poll', {})).json();
+    bell.rang = false; // this ask covers any ring so far
+    const { job, pollSeconds, pushPollSeconds } = await (await api('POST', '/api/ocr-agent/poll', {})).json();
     failures = 0;
+    // Only servers that have the doorbell send pushPollSeconds.
+    if (PUSH && pushPollSeconds && !bell.started) connectBell();
     if (!job) {
-      if (!announcedIdle) { console.log(`[${now()}] พร้อมทำงาน — รอป้ายใหม่ (ถามทุก ${pollSeconds} วินาที)`); announcedIdle = true; }
-      await sleep(pollSeconds * 1000);
+      const live = bell.open && pushPollSeconds;
+      if (!announcedIdle) {
+        console.log(`[${now()}] พร้อมทำงาน — รอป้ายใหม่ (${live ? `แจ้งสดทาง WebSocket · ถามเผื่อทุก ${Math.round(pushPollSeconds / 60)} นาที` : `ถามทุก ${pollSeconds} วินาที`})`);
+        announcedIdle = true;
+      }
+      await waitForWork((live ? pushPollSeconds : pollSeconds) * 1000);
       continue;
     }
     announcedIdle = false;
@@ -204,4 +311,6 @@ while (!stopping) {
     await sleep(wait * 1000);
   }
 }
+stopBell();
 await shutdown();
+process.exit(0);

@@ -37,6 +37,7 @@ import { listSets, type HistoryQuery, isRecent } from '../services/history';
 import { changeVisibility, loadVisibleSet, setDetails, updatePlate, type SetAction } from '../services/sets';
 import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/cache';
 import { audit } from '../services/audit';
+import { connectedAgents, kickAgent, notifyLocalOcr } from '../ocrhub';
 import { processJobs } from '../services/maintenance';
 import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound, trashSelected } from '../services/drivetrash';
 import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionPeriod, visionUsage } from '../services/ocr';
@@ -1009,6 +1010,8 @@ admin.get('/ocr/status', requirePermission('sets.view'), async (c) => {
   const { results: queue } = await c.env.DB.prepare(
     `SELECT status, COUNT(*) AS n FROM jobs WHERE kind = 'ocr' AND status IN ('pending', 'running', 'local', 'local_running', 'wait_quota', 'failed') GROUP BY status`).all<any>();
   const onlineMs = onlineWindowMs(settings);
+  // Computers with the WebSocket doorbell open ask only every few minutes, so "connected" also counts as online.
+  const connected = new Set(agents.length ? await connectedAgents(c.env) : []);
   // What each computer is reading right now, and the latest automatic results (who read what).
   const { results: working } = await c.env.DB.prepare(
     `SELECT j.agent_id, r.public_id FROM jobs j JOIN rounds r ON r.id = j.ref_id
@@ -1026,7 +1029,7 @@ admin.get('/ocr/status', requirePermission('sets.view'), async (c) => {
     mode: settings.ocrProvider,
     visionKeyConfigured: !!c.env.GOOGLE_VISION_API_KEY,
     vision: { used: await visionUsage(c.env, now), cap: visionCap(settings), free: settings.visionMonthlyFree, capPct: settings.visionCapPct, period: visionPeriod(now).slice(7) },
-    agents: agents.map((a) => ({ ...a, online: !a.disabled && !!a.last_seen_at && now - a.last_seen_at < onlineMs, working: workingBy.get(a.id) ?? null })),
+    agents: agents.map((a) => ({ ...a, online: !a.disabled && ((!!a.last_seen_at && now - a.last_seen_at < onlineMs) || connected.has(a.id)), push: connected.has(a.id), working: workingBy.get(a.id) ?? null })),
     queue: Object.fromEntries(queue.map((q) => [q.status, q.n])),
     pollSeconds: settings.agentPollSeconds,
   });
@@ -1050,6 +1053,8 @@ admin.patch('/ocr/agents/:id', requirePermission('drive.manage'), async (c) => {
   if (disabled) {
     // Give its leased jobs back to the queue immediately.
     await c.env.DB.prepare(`UPDATE jobs SET status = 'local', agent_id = NULL WHERE agent_id = ? AND status = 'local_running'`).bind(c.req.param('id')).run();
+    await kickAgent(c.env, c.req.param('id'));
+    await notifyLocalOcr(c.env);
   }
   await audit(c.env, c.get('user'), disabled ? 'ocr.agent_disabled' : 'ocr.agent_enabled', { type: 'ocr_agent', id: c.req.param('id') }, undefined, clientIp(c));
   return c.json({ ok: true });
@@ -1061,6 +1066,8 @@ admin.delete('/ocr/agents/:id', requirePermission('drive.manage'), async (c) => 
     c.env.DB.prepare(`UPDATE jobs SET status = 'local', agent_id = NULL WHERE agent_id = ? AND status = 'local_running'`).bind(id),
     c.env.DB.prepare(`DELETE FROM ocr_agents WHERE id = ?`).bind(id),
   ]);
+  await kickAgent(c.env, id);
+  await notifyLocalOcr(c.env);
   await audit(c.env, c.get('user'), 'ocr.agent_deleted', { type: 'ocr_agent', id }, undefined, clientIp(c));
   return c.json({ ok: true });
 });
@@ -1079,6 +1086,7 @@ admin.post('/ocr/send-to-local', requirePermission('sets.editPlate'), async (c) 
     await c.env.DB.prepare(`UPDATE rounds SET ocr_status = 'waiting_local' WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).run();
   }
   await audit(c.env, c.get('user'), 'ocr.sent_to_local', {}, { count: results.length }, clientIp(c), now);
+  if (results.length) await notifyLocalOcr(c.env);
   return c.json({ moved: results.length });
 });
 
@@ -1130,6 +1138,8 @@ admin.post('/sets/:id/ocr', requirePermission('sets.editPlate'), async (c) => {
     } catch {
       /* tests */
     }
+  } else {
+    await notifyLocalOcr(c.env);
   }
   await audit(c.env, c.get('user'), 'ocr.rerun', { type: 'set', id }, { target: target ?? 'auto' }, clientIp(c), now);
   return c.json({ ok: true });

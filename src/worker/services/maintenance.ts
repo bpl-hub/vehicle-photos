@@ -9,8 +9,9 @@ import { aiForThai, applyOcrResult, parcelOcrFailed, decideRoute, googleVision, 
 import { evictCache, getCache } from './cache';
 import { audit } from './audit';
 import { runTrashJob } from './drivetrash';
+import { notifyLocalOcr } from '../ocrhub';
 
-export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl = ''): Promise<void | 'deferred'> {
+export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl = ''): Promise<void | 'deferred' | 'local'> {
   if (job.kind === 'rename_folder') {
     await syncRoundFolderName(env, drive, job.ref_id);
     return;
@@ -68,7 +69,7 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
         env.DB.prepare(`UPDATE jobs SET status = ?, agent_id = NULL, next_run_at = ?, updated_at = ? WHERE id = ?`).bind(status, now, now, job.id),
         ...(kind === 'parcel' ? [] : [env.DB.prepare(`UPDATE rounds SET ocr_status = ? WHERE id = ?`).bind(route === 'local' ? 'waiting_local' : 'waiting_quota', round.id)]),
       ]);
-      return 'deferred';
+      return route === 'local' ? 'local' : 'deferred';
     }
     let result;
     try {
@@ -101,16 +102,20 @@ export async function processJobs(env: Env, limit = 10, baseUrl = '') {
   const drive = getDrive(env, baseUrl);
   const jobs = await claimDueJobs(env, limit);
   let done = 0;
+  let toLocal = 0;
   for (const job of jobs) {
     try {
       const r = await runJob(env, drive, job, baseUrl || env.PUBLIC_BASE_URL || '');
-      if (r !== 'deferred') await completeJob(env, job.id);
+      if (r === 'local') toLocal++;
+      else if (r !== 'deferred') await completeJob(env, job.id);
       done++;
     } catch (e) {
       console.error(`Job ${job.id} (${job.kind}) failed`, e);
       await failJob(env, job, e);
     }
   }
+  // One ring for the whole batch: connected Local OCR computers ask for the new plates now.
+  if (toLocal) await notifyLocalOcr(env);
   return { claimed: jobs.length, done };
 }
 

@@ -5,6 +5,7 @@ import { getSettings } from '../services/config';
 import { applyOcrResult, ocrImageResponse, parcelOcrFailed, resultFromText, SKIP_PLATE_SCORE } from '../services/ocr';
 import type { OcrKind } from '../../shared/types';
 import { getDrive } from '../drive';
+import { connectAgent } from '../ocrhub';
 
 /**
  * API for Local OCR computers ("agents"). Agents PULL work: any number of computers can
@@ -17,6 +18,11 @@ type AgentVars = { Bindings: Env; Variables: { agent: { id: string; name: string
 export const agent = new Hono<AgentVars>();
 
 const LEASE_MS = 5 * 60_000;
+/**
+ * Computers (1.8.0+) with the WebSocket "doorbell" open are told about new plates instantly,
+ * so they only ask on a timer as a safety net, this often (seconds).
+ */
+export const PUSH_POLL_SECONDS = 300;
 const MAX_LOCAL_ATTEMPTS = 5;
 
 agent.use('/*', async (c, next) => {
@@ -38,6 +44,12 @@ agent.use('/*', async (c, next) => {
 
 /** Used by the first-run setup to check a token (also counts as a heartbeat). */
 agent.get('/ping', (c) => c.json({ ok: true, name: c.get('agent').name }));
+
+/**
+ * WebSocket "doorbell" (1.8.0+): the computer keeps this open and gets {"type":"work"} when a plate
+ * is waiting, then claims it with /poll as usual. Same token check as every other agent call.
+ */
+agent.get('/ws', (c) => connectAgent(c.env, c.req.raw, c.get('agent').id));
 
 /** Ask for the next plate. Returns { job: null } when there is nothing to do. */
 agent.post('/poll', async (c) => {
@@ -69,12 +81,15 @@ agent.post('/poll', async (c) => {
     job = await claim();
   }
   const pollSeconds = settings.agentPollSeconds;
-  if (!job) return c.json({ job: null, pollSeconds });
+  // pushPollSeconds: how often to ask while the doorbell socket is connected (older computers ignore it).
+  const pushPollSeconds = c.env.OCR_HUB ? Math.max(pollSeconds, PUSH_POLL_SECONDS) : null;
+  if (!job) return c.json({ job: null, pollSeconds, pushPollSeconds });
   const kind = JSON.parse(job.payload ?? '{}').kind ?? 'plate';
   const round = await c.env.DB.prepare(`SELECT public_id FROM rounds WHERE id = ?`).bind(job.ref_id).first<any>();
   return c.json({
     job: { id: job.id, publicId: round?.public_id ?? null, imageUrl: `/api/ocr-agent/jobs/${job.id}/image`, attempt: job.attempts, kind },
     pollSeconds,
+    pushPollSeconds,
   });
 });
 
