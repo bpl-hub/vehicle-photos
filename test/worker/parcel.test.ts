@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client, createUser, loggedIn, putToDrive, rid, testEnv } from './helpers';
 import { getCurrentWorkflow, getSettings, publishWorkflow, saveSettings, validateSteps } from '../../src/worker/services/config';
 import { recordParcelReads, resultFromText, setVisionOverride } from '../../src/worker/services/ocr';
-import { extractParcelNo, isParcelNo, parcelFromCode, reconcileParcel } from '../../src/shared/plate';
+import { extractParcelNo, isParcelNo, looksLikeSameParcel, parcelFromCode, reconcileParcel } from '../../src/shared/plate';
 import { stepGuide, type WorkflowVersion } from '../../src/shared/types';
 
 describe('parcel number (เลขพัสดุ)', () => {
@@ -30,6 +30,24 @@ describe('parcel number (เลขพัสดุ)', () => {
     expect(reconcileParcel({ barcode: A, qr: A, ocr: B })).toEqual({ value: A, check: 'conflict' }); // majority
     expect(reconcileParcel({ barcode: A, ocr: B })).toEqual({ value: A, check: 'conflict' }); // tie: barcode
     expect(reconcileParcel({})).toEqual({ value: null, check: 'missing' });
+    // Barcode / QR carry a checksum: one of them alone is enough.
+    expect(reconcileParcel({ qr: A })).toEqual({ value: A, check: 'ok' });
+    expect(reconcileParcel({ barcode: A, ocr: null })).toEqual({ value: A, check: 'ok' });
+  });
+
+  it('OCR look-alike misreads confirm the code instead of conflicting (real Flash labels PF-003495/3494)', () => {
+    const qr = 'TH44019EB6JA4A';
+    expect(looksLikeSameParcel('TH44019EB6JAAA', qr)).toBe(true); // 4 read as A
+    expect(looksLikeSameParcel('TH44O19EB6JA4A', qr)).toBe(true); // 0 read as O
+    expect(looksLikeSameParcel('TH44019EB6JA4B', qr)).toBe(false); // A vs B: different
+    expect(looksLikeSameParcel('TH44019EB6JA4', qr)).toBe(false); // length differs
+    expect(looksLikeSameParcel('THA4O19E86JAAA', qr)).toBe(false); // too many changes (4)
+    expect(reconcileParcel({ qr, ocr: 'TH44019EB6JAAA' })).toEqual({ value: qr, check: 'ok' });
+    expect(reconcileParcel({ barcode: qr, qr: null, ocr: 'TH44019EB6JAAA' })).toEqual({ value: qr, check: 'ok' });
+    // OCR alone with a look-alike error stays for a person to check.
+    expect(reconcileParcel({ ocr: 'TH44019EB6JAAA' })).toEqual({ value: 'TH44019EB6JAAA', check: 'single' });
+    // A real different number still conflicts.
+    expect(reconcileParcel({ qr, ocr: 'TH61089DZYXD3A' }).check).toBe('conflict');
   });
 
   it('reads the real Flash waybill sample (number printed 4 times, order no. and sort code ignored)', () => {
@@ -111,18 +129,25 @@ describe('parcel label step', () => {
     expect(await round(r)).toMatchObject({ parcel_no: 'TH65019DYA1W7C', parcel_check: 'ok', parcel_no_source: 'auto' });
   });
 
-  it('barcode only: OCR confirms it, never touches the plate; search and edit by hand', async () => {
+  it('QR only (barcode missed): trusted, no OCR call spent', async () => {
+    const op = await loggedIn('field', 'operator');
+    const r = await captureRound(op.client, { barcode: null, qr: 'TH65019DYA1W7C' });
+    expect(visionCalls).toEqual([]);
+    expect(await round(r)).toMatchObject({ parcel_no: 'TH65019DYA1W7C', parcel_check: 'ok' });
+  });
+
+  it('nothing decoded on the phone: OCR reads it (needs a check), never touches the plate; search and edit by hand', async () => {
     const { client: admin } = await loggedIn('admin', 'super_admin');
     const op = await loggedIn('field', 'operator');
-    const r = await captureRound(op.client, { barcode: 'TH65019DYA1W7C', qr: null });
+    const r = await captureRound(op.client, { barcode: null, qr: null });
     expect(visionCalls).toEqual(['parcel']);
-    expect(await round(r)).toMatchObject({ parcel_no: 'TH65019DYA1W7C', parcel_check: 'ok', plate_text: null });
+    expect(await round(r)).toMatchObject({ parcel_no: 'TH65019DYA1W7C', parcel_check: 'single', plate_text: null });
 
     const q = (s: string) => admin.json('GET', `/api/admin/sets?status=all&q=${encodeURIComponent(s)}&operatorId=${op.user.id}`);
     expect((await q('TH65019')).body.total).toBe(1); // starts with
     expect((await q('a1w7c')).body.total).toBe(1); // ends with, any case
     const row = (await q('TH65019')).body.rows[0];
-    expect(row).toMatchObject({ parcelNo: 'TH65019DYA1W7C', parcelCheck: 'ok', parcelReads: { barcode: 'TH65019DYA1W7C', ocr: 'TH65019DYA1W7C' } });
+    expect(row).toMatchObject({ parcelNo: 'TH65019DYA1W7C', parcelCheck: 'single', parcelReads: { barcode: null, ocr: 'TH65019DYA1W7C' } });
 
     const put = await admin.json('PUT', `/api/admin/sets/${r}/parcel`, { parcelNo: 'th65019dya1w7x' });
     expect(put.body.parcelNo).toBe('TH65019DYA1W7X');
@@ -134,8 +159,8 @@ describe('parcel label step', () => {
     const { client: admin } = await loggedIn('admin', 'super_admin');
     const op = await loggedIn('field', 'operator');
     printed = 'TH65019DYA1W8C';
-    const r1 = await captureRound(op.client, { barcode: 'TH65019DYA1W7C' });
-    expect(await round(r1)).toMatchObject({ parcel_no: 'TH65019DYA1W7C', parcel_check: 'conflict' });
+    const r1 = await captureRound(op.client, { barcode: 'TH65019DYA1W7C', qr: 'TH65019DYA1W8C' });
+    expect(await round(r1)).toMatchObject({ parcel_no: 'TH65019DYA1W8C', parcel_check: 'conflict' }); // QR + OCR outvote the barcode
 
     printed = 'no number here';
     const r2 = await captureRound(op.client);
