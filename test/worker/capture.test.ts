@@ -272,3 +272,40 @@ describe('date folder pre-creation', () => {
     }
   });
 });
+
+describe('reviewers take photos like field staff', () => {
+  it('a reviewer logs in to the field app and finishes a photo set', async () => {
+    const { client } = await loggedIn('field', 'reviewer');
+    const boot = await client.json('GET', '/api/field/bootstrap');
+    expect(boot.status).toBe(200);
+    const wf = boot.body.workflow;
+    const round = rid();
+    let roundId = '';
+    for (const step of wf.steps) {
+      const b = await client.json('POST', '/api/field/images/begin', {
+        clientRoundId: round,
+        clientImageId: rid(),
+        workflowVersionId: wf.id,
+        stepId: step.id,
+        source: 'camera',
+        acceptedAtDevice: Date.now(),
+        captureTimeDevice: Date.now(),
+      });
+      expect(b.status).toBe(200);
+      roundId = b.body.round.id;
+      const disp = await putToDrive(client, b.body.uploads.display.url);
+      const orig = b.body.uploads.original ? await putToDrive(client, b.body.uploads.original.url) : null;
+      expect((await client.json('POST', `/api/field/images/${b.body.image.id}/complete`, { displayFileId: disp, originalFileId: orig })).status).toBe(200);
+    }
+    expect((await client.json('POST', `/api/field/rounds/${roundId}/finalize`, { idempotencyKey: 'rv' })).status).toBe(200);
+  });
+
+  it('a reviewer keeps view-only rights in the dashboard and shows up as a photographer', async () => {
+    const { client, user } = await loggedIn('admin', 'reviewer');
+    expect((await client.json('POST', '/api/admin/sets/x/hide')).status).toBe(403);
+    expect((await client.json('GET', '/api/admin/users')).status).toBe(403);
+    const ops = await client.json('GET', '/api/admin/operators');
+    expect(ops.status).toBe(200);
+    expect(ops.body.operators.map((o: { id: string }) => o.id)).toContain(user.id);
+  });
+});

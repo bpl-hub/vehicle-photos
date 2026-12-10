@@ -1,7 +1,8 @@
 import type { ParcelCheck, ParcelReads } from './plate';
 export type Role = 'super_admin' | 'admin' | 'reviewer' | 'operator';
 export const ROLES: Role[] = ['super_admin', 'admin', 'reviewer', 'operator'];
-export const FIELD_ROLES: Role[] = ['super_admin', 'admin', 'operator'];
+/** Roles that may log in to the field app and take photo sets (reviewers too, since Dec 2026). */
+export const FIELD_ROLES: Role[] = ['super_admin', 'admin', 'reviewer', 'operator'];
 export const ADMIN_ROLES: Role[] = ['super_admin', 'admin', 'reviewer'];
 
 export type ImageSource = 'camera' | 'upload';
