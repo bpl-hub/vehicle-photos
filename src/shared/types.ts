@@ -85,6 +85,14 @@ export interface Language {
 }
 
 export type ImageDisplayMode = 'window' | 'cache';
+/** Where the dashboard loads photos from: through the Worker, or straight from Google Drive (link-shared root folder). */
+export type PhotoLoadFrom = 'worker' | 'drive';
+
+/** Google's resized-image URL for a link-shared Drive file (unofficial; the dashboard falls back to the Worker if it fails). */
+export const driveImageUrl = (fileId: string, edge = 1600) =>
+  `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w${edge}`;
+/** Google Drive's own viewer page for one file. */
+export const driveViewUrl = (fileId: string) => `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
 /**
  * Plate recognition mode.
  *  - none: off (plates entered manually)
@@ -102,6 +110,8 @@ export interface AppSettings {
   fallbackLanguage: string;
   /** 'window': images only for sets inside the recent window. 'cache': also while still in the R2 cache. */
   imageDisplayMode: ImageDisplayMode;
+  /** 'drive': the browser loads photos straight from Google Drive (saves Worker requests). */
+  imageSource: PhotoLoadFrom;
   /** Number of operational days whose images may be shown. 1 = today only. */
   recentImageDays: number;
   cacheQuotaBytes: number;
@@ -149,6 +159,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultLanguage: 'th',
   fallbackLanguage: 'en',
   imageDisplayMode: 'window',
+  imageSource: 'worker',
   recentImageDays: 1,
   cacheQuotaBytes: 10 * 1024 * 1024 * 1024,
   cacheThresholdPct: 70,

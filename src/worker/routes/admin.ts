@@ -877,7 +877,7 @@ admin.put('/users/:id/pin', requirePermission('users.manage'), async (c) => {
 admin.get('/drive/status', requirePermission('storage.view'), async (c) => {
   const settings = await getSettings(c.env);
   if (isDemo(c.env)) {
-    return c.json({ mode: 'demo', connected: true, email: null, rootFolderId: effectiveRoot(c.env, settings.driveRootFolderId), rootOk: true, rootName: 'Vehicle Photos (demo)' });
+    return c.json({ mode: 'demo', connected: true, email: null, rootFolderId: effectiveRoot(c.env, settings.driveRootFolderId), rootOk: true, rootName: 'Vehicle Photos (demo)', rootLinkShared: false, rootFolderUrl: null });
   }
   const configured = !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET && c.env.TOKEN_ENC_KEY);
   let token = null;
@@ -889,11 +889,17 @@ admin.get('/drive/status', requirePermission('storage.view'), async (c) => {
   let rootOk = false;
   let rootName: string | null = null;
   let error: string | null = null;
+  let rootLinkShared: boolean | null = null;
   if (token && settings.driveRootFolderId) {
     try {
-      const f = await getDrive(c.env).getFile(settings.driveRootFolderId);
+      const drive = getDrive(c.env);
+      const [f, shared] = await Promise.all([
+        drive.getFile(settings.driveRootFolderId),
+        drive.isLinkShared(settings.driveRootFolderId).catch(() => null),
+      ]);
       rootOk = !!f && !f.trashed;
       rootName = f?.name ?? null;
+      rootLinkShared = shared;
     } catch (e) {
       error = (e as Error).message;
     }
@@ -907,6 +913,8 @@ admin.get('/drive/status', requirePermission('storage.view'), async (c) => {
     rootFolderId: settings.driveRootFolderId,
     rootOk,
     rootName,
+    rootLinkShared,
+    rootFolderUrl: settings.driveRootFolderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(settings.driveRootFolderId)}` : null,
     error,
     redirectUri: oauthRedirectUri(c.env, c.req.url),
   });

@@ -1,5 +1,5 @@
 import type { AuthUser, Env } from '../env';
-import type { AppSettings } from '../../shared/types';
+import { driveImageUrl, driveViewUrl, type AppSettings } from '../../shared/types';
 import { normalizePlate, plateDigits } from '../../shared/plate';
 import { stepLabel } from '../../shared/i18n';
 import { can } from '../auth/permissions';
@@ -38,6 +38,7 @@ export async function setDetails(env: Env, user: AuthUser, id: string, settings:
     .all<any>();
   const recent = isRecent(r.op_date, settings, now);
   const cacheMode = settings.imageDisplayMode === 'cache';
+  const direct = settings.imageSource === 'drive' && drive.mode === 'google';
   const cached = recent || cacheMode ? await cachedKinds(env, images.map((i) => i.id)) : new Map();
   const { results: plateHistory } = await env.DB.prepare(
     `SELECT p.*, u.display_name AS actor_name FROM plate_history p LEFT JOIN users u ON u.id = p.actor_id WHERE round_id = ? ORDER BY at DESC LIMIT 50`,
@@ -74,6 +75,9 @@ export async function setDetails(env: Env, user: AuthUser, id: string, settings:
           displayBytes: i.display_bytes,
           thumbUrl: canShow ? `/api/admin/images/${i.id}/thumb` : null,
           displayUrl: canShow ? `/api/admin/images/${i.id}/display` : null,
+          // Straight from Google Drive (no Worker request); the page falls back to displayUrl if it fails.
+          directUrl: canShow && direct && i.drive_display_file_id ? driveImageUrl(i.drive_display_file_id) : null,
+          driveViewUrl: canShow && direct && i.drive_display_file_id ? driveViewUrl(i.drive_display_file_id) : null,
         };
       }),
     };

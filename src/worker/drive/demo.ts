@@ -135,6 +135,11 @@ export class DemoDrive implements DriveClient {
       .run();
   }
 
+  async isLinkShared(id: string) {
+    this.log('isLinkShared', id);
+    return false; // demo files are not on Google; direct links never apply
+  }
+
   async storageQuota() {
     const r = await this.env.DB.prepare(
       `SELECT COALESCE(SUM(CASE WHEN trashed = 0 THEN size END), 0) AS used, COALESCE(SUM(CASE WHEN trashed = 1 THEN size END), 0) AS trash FROM demo_drive_files`,

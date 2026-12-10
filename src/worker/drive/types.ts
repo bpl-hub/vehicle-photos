@@ -35,6 +35,8 @@ export interface DriveClient {
   /** Storage used/limit of the connected account (limit null = unlimited). */
   storageQuota(): Promise<{ usage: number; limit: number | null; usageInDrive: number; usageInTrash: number }>;
   folderUrl(id: string): string;
+  /** True when anyone with the link can view this file/folder (needed for direct photo links). */
+  isLinkShared(id: string): Promise<boolean>;
 }
 
 export class DriveNotConnectedError extends Error {

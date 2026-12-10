@@ -242,6 +242,13 @@ export class GoogleDrive implements DriveClient {
     };
   }
 
+  async isLinkShared(id: string): Promise<boolean> {
+    const r = await this.json<{ permissions?: { type: string; role: string }[] }>(
+      `/files/${encodeURIComponent(id)}?fields=permissions(type,role)&supportsAllDrives=true`,
+    );
+    return (r.permissions ?? []).some((p) => p.type === 'anyone');
+  }
+
   folderUrl(id: string) {
     return `https://drive.google.com/drive/folders/${encodeURIComponent(id)}`;
   }
