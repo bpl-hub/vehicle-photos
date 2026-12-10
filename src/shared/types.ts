@@ -137,7 +137,12 @@ export interface AppSettings {
   welcomeText: string;
   /** After an in-app shot, show it big with "Retake" / "Next" before moving on. */
   reviewEachPhoto: boolean;
+  /** Sound after "Done": spoken Thai words + tone, tone only, or silent. */
+  doneSound: DoneSound;
 }
+
+export const DONE_SOUNDS = ['voice', 'tone', 'off'] as const;
+export type DoneSound = (typeof DONE_SOUNDS)[number];
 
 export const DEFAULT_SETTINGS: AppSettings = {
   unknownPlateLabel: 'ไม่ระบุ',
@@ -168,10 +173,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   driveRootFolderId: '',
   welcomeText: '',
   reviewEachPhoto: true,
+  doneSound: 'voice',
 };
 
 /** Field-app settings a capture profile may set for itself; anything absent follows the global ("ทั่วไป") value. */
-export const PROFILE_SETTING_KEYS = ['defaultLanguage', 'welcomeText', 'imageDisplayEdge', 'pinLockEnabled', 'pinLockMinutes', 'ocrBlocksDone', 'reviewEachPhoto'] as const;
+export const PROFILE_SETTING_KEYS = ['defaultLanguage', 'welcomeText', 'imageDisplayEdge', 'pinLockEnabled', 'pinLockMinutes', 'ocrBlocksDone', 'reviewEachPhoto', 'doneSound'] as const;
 export type ProfileSettingKey = (typeof PROFILE_SETTING_KEYS)[number];
 
 export interface ProfileFieldSettings {
@@ -204,7 +210,7 @@ export interface FieldBootstrap {
   translations: Record<string, Record<string, string>>;
   settings: Pick<
     AppSettings,
-    'unknownPlateLabel' | 'defaultLanguage' | 'fallbackLanguage' | 'pinLockEnabled' | 'pinLockMinutes' | 'ocrBlocksDone' | 'keepOriginals' | 'imageDisplayEdge' | 'imageOriginalEdge' | 'cameraMaxEdge' | 'ocrHighRes' | 'welcomeText' | 'reviewEachPhoto'
+    'unknownPlateLabel' | 'defaultLanguage' | 'fallbackLanguage' | 'pinLockEnabled' | 'pinLockMinutes' | 'ocrBlocksDone' | 'keepOriginals' | 'imageDisplayEdge' | 'imageOriginalEdge' | 'cameraMaxEdge' | 'ocrHighRes' | 'welcomeText' | 'reviewEachPhoto' | 'doneSound'
   >;
   driveMode: 'google' | 'demo';
   /** False when R2 is not configured: the phone then skips uploading cache copies. */

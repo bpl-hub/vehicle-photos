@@ -13,7 +13,7 @@ import { bangkokDate } from '../../shared/time';
 import { publicIdFromSeq, stepFileName } from '../../shared/names';
 import { stepLabel } from '../../shared/i18n';
 import { ApiError, badRequest, conflict, forbidden, notFound, unavailable, uuid } from '../util';
-import { getSettings, getWorkflow } from './config';
+import { getProfileFieldSettings, getSettings, getWorkflow } from './config';
 import { getDrive, effectiveRoot } from '../drive';
 import { ensureRoundFolder } from '../drive/folders';
 import { DriveNotConnectedError, type DriveClient } from '../drive/types';
@@ -242,20 +242,13 @@ export async function completeImage(
     return { imageId, active: !!image.active, status: image.active ? 'uploaded' : 'superseded', uploadedAt: image.uploaded_at };
   }
 
-  // Verify with Drive that the files really exist in this round's folder before acknowledging.
+  // No extra Drive lookup here: the phone can only upload into the resumable sessions this server
+  // created (locked to this round's folder), and Drive returned these file IDs for them. Trusting
+  // that answer saves one Drive call per photo (idea D). A malformed ID is still refused.
   const settings = await getSettings(env);
-  const drive = opts.drive ?? getDrive(env, opts.baseUrl);
-  try {
-    // Verify every file the phone reports (display always; original when it was uploaded), in parallel.
-    const ids = [input.displayFileId, ...(input.originalFileId ? [input.originalFileId] : [])];
-    const files = await Promise.all(ids.map((id) => drive.getFile(id)));
-    for (const f of files) {
-      if (!f || f.trashed || !f.parents.includes(round.drive_folder_id)) {
-        throw new ApiError(422, 'upload_not_verified', 'ตรวจสอบไฟล์ใน Drive ไม่ได้ ระบบจะอัปโหลดใหม่');
-      }
-    }
-  } catch (e) {
-    driveError(e);
+  const fileIds = [input.displayFileId, ...(input.originalFileId ? [input.originalFileId] : [])];
+  if (fileIds.some((id) => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(id))) {
+    throw badRequest('Invalid Drive file ID.');
   }
 
   // The status depends on whether this image is STILL the active one. An old upload that
@@ -326,9 +319,12 @@ export async function finalizeRound(
   if (missing.length || notUploaded.length) {
     throw conflict('incomplete', 'ยังขาดรูปหรือรูปยังอัปโหลดไม่เสร็จ', { missing, notUploaded });
   }
-  const settings = await getSettings(env);
-  if (settings.ocrBlocksDone && round.ocr_status === 'pending') {
-    throw conflict('ocr_pending', 'Plate recognition is still running.');
+  // Waiting for OCR is off by default (DONE never waits for plate reading). When it is switched on,
+  // the capture profile's own value wins over the global one, like in the field app.
+  if (round.ocr_status === 'pending') {
+    const [settings, profile] = await Promise.all([getSettings(env), getProfileFieldSettings(env, round.workflow_id ?? 'default')]);
+    const blocks = profile?.settings.ocrBlocksDone ?? settings.ocrBlocksDone;
+    if (blocks) throw conflict('ocr_pending', 'Plate recognition is still running.');
   }
   await env.DB.prepare(
     `UPDATE rounds SET status = 'finalized', finalized_at = ?, finalize_key = ?, updated_at = ? WHERE id = ? AND status != 'finalized'`,

@@ -42,6 +42,10 @@ export interface CaptureViewProps {
   onSelectStep(index: number): void;
   onRetry(stepId: string): void;
   onDone(): void;
+  /** "Saved" screen: go on to the next vehicle now (it also closes by itself). */
+  onNextVehicle?(): void;
+  /** "Not saved" screen: close without retrying (the set stays as it is). */
+  onCloseFailure?(): void;
 }
 
 const ICON: Record<SlotStatus, string> = {
@@ -220,13 +224,7 @@ export function CaptureView(p: CaptureViewProps) {
               onClick={p.onDone}
               aria-describedby="fa-done-hint"
             >
-              {p.finalize.status === 'pending' ? (
-                <>
-                  <span className="spinner" aria-hidden /> {t('finalizing')}
-                </>
-              ) : (
-                t('done')
-              )}
+              {t('done')}
             </button>
             <p id="fa-done-hint" className="small fa-done-hint" aria-live="polite">
               {p.finalize.status === 'failed'
@@ -261,12 +259,61 @@ export function CaptureView(p: CaptureViewProps) {
         {p.publicId && <span className="small muted mono">{p.publicId}</span>}
       </footer>
 
-      {p.flash && (
-        <div className="fa-flash" role="status">
-          ✓ {t(p.flash)}
-          {p.flash === 'set_saved' && p.savedPublicId && <div className="fa-flash-id">{p.savedPublicId}</div>}
+      {p.finalize.status === 'pending' && <SavingScreen t={t} steps={steps} slots={slots} />}
+
+      {p.finalize.status === 'failed' && (
+        <div className="fa-result fa-result-bad" role="alertdialog" aria-modal="true" aria-labelledby="fa-result-title">
+          <div className="fa-result-icon fa-result-cross" aria-hidden>✕</div>
+          <h1 id="fa-result-title" className="fa-result-title">{t('save_failed_title')}</h1>
+          <p className="fa-result-sub">{t('photos_kept')}</p>
+          <button type="button" className="btn btn-lg fa-result-btn" autoFocus onClick={p.onDone}>
+            ↻ {t('retry')}
+          </button>
+          {p.onCloseFailure && (
+            <button type="button" className="btn btn-sm fa-result-close" onClick={p.onCloseFailure}>
+              {t('close')}
+            </button>
+          )}
         </div>
       )}
+
+      {p.flash === 'set_saved' && (
+        <div className="fa-result fa-result-ok" role="status" aria-live="assertive" onClick={p.onNextVehicle}>
+          <div className="fa-result-icon fa-result-check" aria-hidden>✓</div>
+          <h1 className="fa-result-title">{t('saved_title')}</h1>
+          {p.savedPublicId && <p className="fa-result-id">{p.savedPublicId}</p>}
+          <button type="button" className="btn btn-lg fa-result-btn" autoFocus onClick={p.onNextVehicle}>
+            {t('next_vehicle')} →
+          </button>
+        </div>
+      )}
+      {p.flash && p.flash !== 'set_saved' && (
+        <div className="fa-flash" role="status">
+          ✓ {t(p.flash)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Saving the set…" with how many photos the server has confirmed. */
+function SavingScreen({ t, steps, slots }: { t: CaptureViewProps['t']; steps: ViewStep[]; slots: Record<string, Slot> }) {
+  const withPhoto = steps.filter((s) => slots[s.id]?.localId && slots[s.id]?.status !== 'skipped');
+  const total = withPhoto.length;
+  const done = withPhoto.filter((s) => slots[s.id]?.status === 'uploaded').length;
+  return (
+    <div className="fa-result fa-result-busy" role="status" aria-live="polite" aria-busy="true">
+      <div className="spinner fa-result-spinner" aria-hidden />
+      <h1 className="fa-result-title">{t('finalizing')}</h1>
+      {total > 0 && (
+        <>
+          <p className="fa-result-sub">{t('saving_photos', { current: done, total })}</p>
+          <div className="fa-result-bar" aria-hidden>
+            <div style={{ width: `${(done / total) * 100}%` }} />
+          </div>
+        </>
+      )}
+      <p className="fa-result-sub small">{t('dont_close_app')}</p>
     </div>
   );
 }

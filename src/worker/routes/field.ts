@@ -62,6 +62,7 @@ field.get('/bootstrap', async (c) => {
       ocrHighRes: settings.ocrHighRes && settings.ocrProvider !== 'none',
       welcomeText: settings.welcomeText,
       reviewEachPhoto: settings.reviewEachPhoto,
+      doneSound: settings.doneSound ?? 'voice',
     },
     driveMode: isDemo(c.env) ? 'demo' : 'google',
     cacheEnabled: !!c.env.CACHE,

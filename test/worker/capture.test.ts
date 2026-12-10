@@ -56,14 +56,32 @@ describe('capture flow (HTTP, demo Drive)', () => {
     expect((await begin(wf.steps[0].id)).status).toBe(409);
   });
 
-  it('rejects completion when the file is not really in the round folder', async () => {
+  it('refuses a malformed Drive file ID', async () => {
     const { client } = await loggedIn('field', 'operator');
     const wf = await current();
     const b = await client.json('POST', '/api/field/images/begin', {
       clientRoundId: rid(), clientImageId: rid(), workflowVersionId: wf.id, stepId: wf.steps[0].id, source: 'camera', acceptedAtDevice: Date.now(),
     });
-    const r = await client.json('POST', `/api/field/images/${b.body.image.id}/complete`, { displayFileId: 'not-a-file', originalFileId: 'nope' });
-    expect(r.status).toBe(422);
+    const r = await client.json('POST', `/api/field/images/${b.body.image.id}/complete`, { displayFileId: '../../etc', originalFileId: 'nope' });
+    expect(r.status).toBe(400);
+    const row = await testEnv.DB.prepare(`SELECT status, uploaded_at FROM images WHERE id = ?`).bind(b.body.image.id).first<any>();
+    expect(row.status).toBe('pending');
+    expect(row.uploaded_at).toBeNull();
+  });
+
+  it('completing a photo trusts the file ID Drive returned (no extra Drive lookup)', async () => {
+    const { user } = await createUser('operator');
+    const drive = recordingDrive();
+    const wf = await current();
+    const opts = { origin: ORIGIN, baseUrl: ORIGIN, drive };
+    const b = await beginImage(testEnv, user, { clientRoundId: rid(), clientImageId: rid(), workflowVersionId: wf.id, stepId: wf.steps[0].id, source: 'camera', acceptedAtDevice: Date.now() }, opts);
+    const { DemoDrive } = await import('../../src/worker/drive/demo');
+    const d = await DemoDrive.receiveUpload(testEnv, b.uploads!.display.url.split('/').pop()!, new ArrayBuffer(10));
+    const before = drive.calls.length;
+    const c = await completeImage(testEnv, user, b.image.id, { displayFileId: d!.id }, { drive, baseUrl: ORIGIN });
+    expect(c.active).toBe(true);
+    expect(c.status).toBe('uploaded');
+    expect(drive.calls.slice(before)).toEqual([]);
   });
 
   it('an operator cannot touch another operator’s round', async () => {

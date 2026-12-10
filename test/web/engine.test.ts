@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { CaptureEngine, type EngineStore, type FieldTransport, type StoredImage, type StoredRound } from '../../src/web/field/engine';
+import { CaptureEngine, SAVED_SCREEN_MS, type EngineDeps, type SetTiming, type EngineStore, type FieldTransport, type StoredImage, type StoredRound } from '../../src/web/field/engine';
 import type { WorkflowVersion } from '../../src/shared/types';
 
 const wf = (id = 1): WorkflowVersion => ({
@@ -97,7 +97,7 @@ let store: MemStore;
 let engine: CaptureEngine;
 let ids = 0;
 
-function makeEngine(workflow = wf()) {
+function makeEngine(workflow = wf(), extra: Partial<EngineDeps> = {}) {
   return new CaptureEngine(
     {
       transport: server,
@@ -112,6 +112,7 @@ function makeEngine(workflow = wf()) {
       revokeObjectURL: () => {},
       backoff: [5, 5, 5],
       stepLabel: (s) => s.labels.en,
+      ...extra,
     },
     workflow,
   );
@@ -363,5 +364,38 @@ describe('CaptureEngine', () => {
 
   it('refuses file uploads for steps that disallow them', async () => {
     await expect(engine.accept('extra', photo(), 'upload')).rejects.toThrow('upload_not_allowed');
+  });
+
+  it('Done: reports success / failure for the sound and measures timing on the phone only', async () => {
+    const results: boolean[] = [];
+    const timings: SetTiming[] = [];
+    engine = makeEngine(wf(), { onFinalizeResult: (ok) => results.push(ok), onSetTiming: (t) => timings.push(t) });
+    await completeRound();
+    server.failFinalize = true;
+    await engine.finalize();
+    expect(results).toEqual([false]);
+    expect(timings).toEqual([]);
+    expect(engine.getState().finalize.status).toBe('failed');
+    // Closing the "Not saved" screen keeps the set and its photos.
+    engine.dismissFailure();
+    expect(engine.getState().finalize.status).toBe('idle');
+    expect(engine.getState().slots.plate.status).toBe('uploaded');
+    expect(engine.canFinish()).toBe(true);
+    server.failFinalize = false;
+    await engine.finalize();
+    expect(results).toEqual([false, true]);
+    expect(timings).toHaveLength(1);
+    expect(timings[0].photos).toHaveLength(3);
+    for (const ph of timings[0].photos) for (const v of Object.values(ph)) expect(v).toBeGreaterThanOrEqual(0);
+  });
+
+  it('the Saved screen closes by itself after about 2 s, or at once on tap', async () => {
+    expect(SAVED_SCREEN_MS).toBe(2000);
+    await completeRound();
+    await engine.finalize();
+    expect(engine.getState().flash).toBe('set_saved');
+    engine.dismissFlash();
+    expect(engine.getState().flash).toBeNull();
+    expect(engine.getState().stepIndex).toBe(0);
   });
 });

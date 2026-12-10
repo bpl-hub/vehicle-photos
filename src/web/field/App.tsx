@@ -11,6 +11,8 @@ import { createImaging, readExifTime } from './imaging';
 import { useCamera, useWakeLock, Viewfinder, vibrate } from './camera';
 import { usePresence } from '../shared/presence';
 import { decodeParcelCodes, decodeSlipBarcode, warmUpParcelReader } from './barcode';
+import { playDoneSound, unlockSound } from './sound';
+import { loadSetTimings, saveSetTiming, summarizeTimings } from './timings';
 
 type Boot = FieldBootstrap & { mustChangePassword: boolean };
 
@@ -152,6 +154,10 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   const [menuOpen, setMenuOpen] = useState(false);
   const [locked, setLocked] = useState(false);
   const [notice, setNotice] = useState('');
+  // Latest sound setting / texts for the engine's "Done" result (the engine lives across reloads).
+  const doneSound = boot.settings.doneSound ?? 'voice';
+  const soundRef = useRef({ doneSound, t, lang });
+  soundRef.current = { doneSound, t, lang };
 
   const engine = useMemo(
     () =>
@@ -167,6 +173,11 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
           cacheEnabled: boot.cacheEnabled !== false,
           needOriginal: (st) => !!boot.settings.keepOriginals || (!!st.ocr && !!boot.settings.ocrHighRes),
           stepLabel: (s) => stepLabel(s.labels, boot.settings.defaultLanguage, boot.settings.fallbackLanguage),
+          onSetTiming: (timing) => saveSetTiming(timing),
+          onFinalizeResult: (ok) => {
+            const r = soundRef.current;
+            playDoneSound(ok ? 'ok' : 'fail', r.doneSound, r.t(ok ? 'say_saved' : 'say_failed'), r.lang);
+          },
         },
         boot.workflow,
       ),
@@ -369,7 +380,13 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
         onSkip={(id) => void engine.skip(id)}
         onSelectStep={(i) => engine.goTo(i)}
         onRetry={(id) => engine.retry(id)}
-        onDone={() => void engine.finalize()}
+        onDone={() => {
+          // The tap itself unlocks sound on iPhone; the result sound plays when the server answers.
+          unlockSound(doneSound);
+          void engine.finalize();
+        }}
+        onNextVehicle={() => engine.dismissFlash()}
+        onCloseFailure={() => engine.dismissFailure()}
         headerRight={
           <div className="fa-menu">
             <button className="btn btn-sm btn-icon" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
@@ -399,6 +416,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
                   <input type="checkbox" checked={cameraMode === 'app'} onChange={(e) => setMode(e.target.checked ? 'app' : 'native')} />
                   {t('in_app_camera')}
                 </label>
+                <SpeedStats t={t} />
                 <button className="btn" onClick={() => void signOut()}>{t('sign_out')}</button>
               </div>
             )}
@@ -444,6 +462,19 @@ function LockScreen({ t, onUnlocked, onSignedOut }: { t: (k: string) => string; 
         {error && <p className="banner banner-bad" role="alert">{error}</p>}
         <button className="btn btn-primary btn-lg">{t('unlock')}</button>
       </form>
+    </div>
+  );
+}
+
+/** Speed measured on this phone only (idea D): averages of the last saved sets. */
+function SpeedStats({ t }: { t: (k: string, v?: Record<string, string | number>) => string }) {
+  const sum = summarizeTimings(loadSetTimings());
+  if (!sum) return null;
+  return (
+    <div className="small muted fa-speed">
+      ⏱ {t('speed_stats', { sets: sum.sets, photo: sum.photoTotal, done: sum.finalize })}
+      <br />
+      {t('speed_detail', { begin: sum.begin, upload: sum.upload, complete: sum.complete })}
     </div>
   );
 }

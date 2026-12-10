@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
-import type { AppSettings, Language, ProfileFieldSettings, ProfileSettingKey, WorkflowVersion } from '../../shared/types';
-import { mergeProfileSettings } from '../../shared/types';
+import type { AppSettings, DoneSound, Language, ProfileFieldSettings, ProfileSettingKey, WorkflowVersion } from '../../shared/types';
+import { DONE_SOUNDS, mergeProfileSettings } from '../../shared/types';
 import { FieldPreview } from './Preview';
 import { useMe } from './context';
 
@@ -243,6 +243,19 @@ export function FieldConfig() {
               </label>
 
               <BoolSetting label="ตรวจรูปก่อนไปขั้นถัดไป (ถ่ายเสร็จ → ดูรูป → [ถ่ายใหม่] [ถัดไป])" k="reviewEachPhoto" isGlobal={isGlobal} global={settings.reviewEachPhoto} own={o.reviewEachPhoto} cls={cls('reviewEachPhoto')} onGlobal={(v) => void saveSettings({ reviewEachPhoto: v })} onOwn={(v) => setOverride('reviewEachPhoto', v)} />
+              <label className={`field ${cls('doneSound')}`}>
+                <span>เสียงหลังกดเสร็จสิ้น (สำเร็จ: ติ๊งๆ “บันทึกเรียบร้อย” · ไม่สำเร็จ: ตื๊ดๆ “ไม่สำเร็จ กรุณาลองใหม่”)</span>
+                {isGlobal ? (
+                  <select className="input" value={settings.doneSound ?? 'voice'} onChange={(e) => void saveSettings({ doneSound: e.target.value as DoneSound })}>
+                    {DONE_SOUNDS.map((v) => <option key={v} value={v}>{DONE_SOUND_LABEL[v]}</option>)}
+                  </select>
+                ) : (
+                  <select className="input" value={o.doneSound ?? ''} onChange={(e) => setOverride('doneSound', (e.target.value || undefined) as DoneSound | undefined)}>
+                    <option value="">{inheritLabel(DONE_SOUND_LABEL[settings.doneSound ?? 'voice'])}</option>
+                    {DONE_SOUNDS.map((v) => <option key={v} value={v}>{DONE_SOUND_LABEL[v]}</option>)}
+                  </select>
+                )}
+              </label>
               <BoolSetting label="ล็อกแอปด้วย PIN เมื่อไม่มีการใช้งาน (เฉพาะผู้ใช้ที่ตั้ง PIN)" k="pinLockEnabled" isGlobal={isGlobal} global={settings.pinLockEnabled} own={o.pinLockEnabled} cls={cls('pinLockEnabled')} onGlobal={(v) => void saveSettings({ pinLockEnabled: v })} onOwn={(v) => setOverride('pinLockEnabled', v)} />
 
               <label className={`field ${cls('pinLockMinutes')}`}>
@@ -343,6 +356,8 @@ export function FieldConfig() {
     </div>
   );
 }
+
+const DONE_SOUND_LABEL: Record<DoneSound, string> = { voice: 'พูด + เสียงโทน', tone: 'เสียงโทนอย่างเดียว', off: 'ปิดเสียง' };
 
 function BoolSetting(p: {
   label: string;

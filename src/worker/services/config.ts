@@ -1,6 +1,6 @@
 import type { Env } from '../env';
 import { OCR_KINDS, STEP_IMAGE_EDGES, isParcelOnly } from '../../shared/types';
-import { OCR_PROVIDERS, DEFAULT_SETTINGS, PROFILE_SETTING_KEYS, type ProfileFieldSettings, type ProfileSettingKey, type AppSettings, type Language, type WorkflowStep, type WorkflowVersion } from '../../shared/types';
+import { OCR_PROVIDERS, DONE_SOUNDS, DEFAULT_SETTINGS, PROFILE_SETTING_KEYS, type ProfileFieldSettings, type ProfileSettingKey, type AppSettings, type Language, type WorkflowStep, type WorkflowVersion } from '../../shared/types';
 import { badRequest } from '../util';
 
 export async function getSettings(env: Env): Promise<AppSettings> {
@@ -48,6 +48,7 @@ export function validateSettingsPatch(patch: Partial<AppSettings>, current: AppS
     }
   }
   if (!['window', 'cache'].includes(next.imageDisplayMode)) throw badRequest('imageDisplayMode must be window or cache.');
+  if (!(DONE_SOUNDS as readonly string[]).includes(next.doneSound)) throw badRequest('doneSound must be voice, tone or off.');
   if (!OCR_PROVIDERS.includes(next.ocrProvider)) throw badRequest('Unknown OCR provider.');
   if (next.cacheTargetPct >= next.cacheThresholdPct) throw badRequest('Cache target must be below the threshold.');
   if (!next.unknownPlateLabel) throw badRequest('The unknown-plate label cannot be empty.');
