@@ -48,7 +48,7 @@ export function App() {
     }
   }, []);
   useEffect(() => void load(), [load]);
-  usePresence(me ? '/api/admin/ping' : null);
+  usePresence(me ? '/api/admin/ping' : null, { stopWhenIdle: true });
 
   const value = useMemo<Me | null>(() => (me ? { ...me, can: (p: string) => me.permissions.includes(p) } : null), [me]);
 
