@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { readDocument, readParcel, readPlate, shutdown } from './plate.mjs';
 import { selfUpdate } from './update.mjs';
 
-const VERSION = '1.7.2';
+const VERSION = '1.7.1';
 const cfgFile = new URL('./config.json', import.meta.url);
 const exampleFile = new URL('./config.example.json', import.meta.url);
 
@@ -157,11 +157,6 @@ console.log(`Local OCR v${VERSION} — เชื่อมต่อ ${SERVER}`);
 console.log('กำลังเตรียม OpenCV + Tesseract (ครั้งแรกอาจใช้เวลาสักครู่)…');
 let failures = 0;
 let announcedIdle = false;
-// Idle back-off: the longer nothing has come in, the less often this computer asks (saves the free
-// Workers/D1 quota overnight). Any job puts it back to the normal pace. The server allows for this
-// (onlineWindowMs in src/worker/services/ocr.ts uses the same factor of 4).
-let lastWorkAt = Date.now();
-const idleFactor = () => { const idle = Date.now() - lastWorkAt; return idle > 3600_000 ? 4 : idle > 600_000 ? 2 : 1; };
 // Self-update check: at start, then every 3 hours, and only between jobs. config.json "autoUpdate": false turns it off.
 const AUTO_UPDATE = cfg.autoUpdate !== false && process.env.VP_AUTO_UPDATE !== '0';
 let nextUpdateCheck = 0;
@@ -182,11 +177,10 @@ while (!stopping) {
     failures = 0;
     if (!job) {
       if (!announcedIdle) { console.log(`[${now()}] พร้อมทำงาน — รอป้ายใหม่ (ถามทุก ${pollSeconds} วินาที)`); announcedIdle = true; }
-      await sleep(pollSeconds * idleFactor() * 1000);
+      await sleep(pollSeconds * 1000);
       continue;
     }
     announcedIdle = false;
-    lastWorkAt = Date.now();
     try {
       const img = Buffer.from(await (await api('GET', job.imageUrl)).arrayBuffer());
       if (job.kind === 'parcel') {
