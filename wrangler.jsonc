@@ -26,6 +26,11 @@
       "bucket_name": "vehicle-photos-cache"
     }
   ],
+  // Local OCR "doorbell" (WebSocket push). SQLite-backed class = allowed on the Workers FREE plan.
+  "durable_objects": {
+    "bindings": [{ "name": "OCR_HUB", "class_name": "OcrHub" }]
+  },
+  "migrations": [{ "tag": "v1-ocr-hub", "new_sqlite_classes": ["OcrHub"] }],
   "triggers": {
     // Every 15 minutes: Drive rename/move jobs, OCR, cache eviction at the usage threshold, abandoned rounds.
     "crons": ["*/15 * * * *"]
@@ -53,7 +58,10 @@
           "migrations_dir": "migrations"
         }
       ],
-      "r2_buckets": [{ "binding": "CACHE", "bucket_name": "vehicle-photos-demo" }]
+      "r2_buckets": [{ "binding": "CACHE", "bucket_name": "vehicle-photos-demo" }],
+      "durable_objects": {
+        "bindings": [{ "name": "OCR_HUB", "class_name": "OcrHub" }]
+      }
     }
   }
 }

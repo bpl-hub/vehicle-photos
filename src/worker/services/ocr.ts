@@ -1,3 +1,4 @@
+import { connectedAgents } from '../ocrhub';
 import type { Env } from '../env';
 import type { AppSettings, OcrKind } from '../../shared/types';
 import { extractSlipPlate, extractThaiPlate, normalizePlate, plateCore, plateDigits, extractBarCode, isBarCode, normalizeBarCode, reverseText, extractParcelNo, normalizeParcelNo, reconcileParcel, type ParcelCheck, type ParcelReads } from '../../shared/plate';
@@ -117,7 +118,9 @@ export async function onlineAgents(env: Env, settings: AppSettings, now = Date.n
   const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ocr_agents WHERE disabled = 0 AND last_seen_at > ?`)
     .bind(now - onlineWindowMs(settings))
     .first<{ n: number }>();
-  return r?.n ?? 0;
+  if (r?.n) return r.n;
+  // Computers with the WebSocket doorbell open ask only every few minutes: count them too.
+  return (await connectedAgents(env)).length;
 }
 
 export type Route = 'vision' | 'aiforthai' | 'local' | 'wait_quota' | 'off';
@@ -180,6 +183,11 @@ export async function ocrImageResponse(env: Env, drive: DriveClient, img: any): 
 }
 
 // ---------- providers ----------
+/** Google Vision can be called at all (key set, or a test stand-in). */
+export function visionConfigured(env: Env) {
+  return !!visionOverride || !!env.GOOGLE_VISION_API_KEY;
+}
+
 export async function googleVision(env: Env, kind: OcrKind, src: { url?: string; bytes?: () => Promise<ArrayBuffer> }): Promise<OcrResult> {
   if (visionOverride) return visionOverride(env, src, kind);
   if (!env.GOOGLE_VISION_API_KEY) throw new Error('GOOGLE_VISION_API_KEY is not configured.');

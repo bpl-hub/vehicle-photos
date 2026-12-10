@@ -23,7 +23,10 @@ export function errorResponse(c: Context, err: unknown) {
     return c.json({ error: { code: err.code, message: err.message, details: err.details } }, err.status as 400);
   }
   console.error('Unhandled error', err);
-  return c.json({ error: { code: 'internal', message: 'Internal server error.' } }, 500);
+  // Show a short cause (no stack) so a field screenshot is enough to diagnose a production failure.
+  const cause = err instanceof Error ? err.message : String(err);
+  const short = cause.replace(/\s+/g, ' ').slice(0, 160);
+  return c.json({ error: { code: 'internal', message: short ? `Internal server error. (${short})` : 'Internal server error.' } }, 500);
 }
 
 export function uuid(): string {
