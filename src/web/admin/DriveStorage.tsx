@@ -455,6 +455,42 @@ export function DriveStorage() {
               <input className="input" type="number" min={1} defaultValue={s.recentImageDays} onBlur={(e) => void save({ recentImageDays: Number(e.target.value) })} />
             </label>
           </div>
+          <div className="direct-photos">
+            <span className="direct-photos-new">ใหม่</span>
+            <label className="direct-photos-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={s.imageSource === 'drive'}
+                onChange={(e) => void save({ imageSource: e.target.checked ? 'drive' : 'worker' })}
+              />
+              <span>
+                <strong>ดึงรูปจาก Google Drive โดยตรง (ประหยัดโควตา Worker)</strong>
+                <br />
+                <span className="small muted">เบราว์เซอร์โหลดรูปจาก Google เอง ไม่ผ่านเซิร์ฟเวอร์ · ถ้ารูปไหนโหลดไม่ขึ้น ระบบจะดึงผ่านเซิร์ฟเวอร์ให้อัตโนมัติ</span>
+              </span>
+            </label>
+            <div className="banner banner-warn small">
+              ⚠ ต้องตั้งโฟลเดอร์หลักใน Drive เป็น <strong>“ทุกคนที่มีลิงก์ดูได้”</strong> ก่อน รูปจึงจะขึ้น · ใครได้ลิงก์รูปก็เปิดดูได้โดยไม่ต้องล็อกอิน · การซ่อน/ลบชุดในเว็บ ไม่ได้ปิดลิงก์ใน Drive
+              <div className="direct-photos-status">
+                {drive.rootFolderUrl && (
+                  <a className="btn btn-sm" href={drive.rootFolderUrl} target="_blank" rel="noopener noreferrer">
+                    เปิดโฟลเดอร์หลักใน Drive ↗
+                  </a>
+                )}
+                <span>
+                  สถานะ:{' '}
+                  {drive.rootLinkShared === true ? (
+                    <strong className="ok-text">✓ แชร์แบบมีลิงก์แล้ว</strong>
+                  ) : drive.rootLinkShared === false ? (
+                    <strong className="warn-text">ยังไม่ได้แชร์แบบมีลิงก์</strong>
+                  ) : (
+                    <span className="muted">ตรวจไม่ได้</span>
+                  )}
+                </span>
+              </div>
+            </div>
+          </div>
           <p className="small muted">ชุดเก่าจะไม่โหลดรูปหรือภาพย่อในแดชบอร์ด แสดงเฉพาะข้อมูลและปุ่ม “เปิดชุดใน Drive” · ตั้งค่าการอ่านป้ายทะเบียนอยู่ที่เมนู <a href="#/ocr">อ่านป้ายทะเบียน (OCR)</a></p>
         </section>
       )}

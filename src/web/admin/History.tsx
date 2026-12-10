@@ -815,9 +815,7 @@ function SetViewer({ id, onClose, onChanged }: { id: string; onClose: () => void
             return (
               <figure key={s.id} className="set-photo">
                 {img?.displayUrl ? (
-                  <a href={img.displayUrl} target="_blank" rel="noopener noreferrer">
-                    <img src={img.displayUrl} alt={`${s.label} — ${d.set.publicId}`} loading="lazy" />
-                  </a>
+                  <SetPhoto img={img} alt={`${s.label} — ${d.set.publicId}`} />
                 ) : (
                   <div className="set-photo-missing">{s.required ? 'ไม่มีรูป' : 'ข้ามขั้นตอน'}</div>
                 )}
@@ -831,6 +829,22 @@ function SetViewer({ id, onClose, onChanged }: { id: string; onClose: () => void
         </div>
       )}
     </Modal>
+  );
+}
+
+/**
+ * One photo of a set. With "load photos straight from Google Drive" on, the browser asks Google
+ * directly (no Worker request); if Google refuses or the link format changes, it switches to the
+ * Worker copy once, so a photo never goes missing.
+ */
+function SetPhoto({ img, alt }: { img: { displayUrl: string; directUrl?: string | null; driveViewUrl?: string | null }; alt: string }) {
+  const [useWorker, setUseWorker] = useState(!img.directUrl);
+  const src = useWorker ? img.displayUrl : img.directUrl!;
+  const href = useWorker ? img.displayUrl : img.driveViewUrl ?? img.displayUrl;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => !useWorker && setUseWorker(true)} />
+    </a>
   );
 }
 

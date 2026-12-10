@@ -232,3 +232,15 @@
 .export-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 20px; align-items: start; }
 .export-settings h3 { margin-bottom: 8px; }
 .export-settings th, .export-settings td { white-space: nowrap; }
+/* "Load photos straight from Google Drive" switch (Drive & storage page) */
+.direct-photos { position: relative; border: 2px solid var(--border); border-radius: 12px; padding: 16px; margin: 14px 0 6px; display: flex; flex-direction: column; gap: 10px; }
+.direct-photos-new { position: absolute; top: -11px; left: 12px; background: var(--danger, #e5484d); color: #fff; font-size: 12px; font-weight: 600; border-radius: 6px; padding: 1px 8px; }
+.direct-photos-switch { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.direct-photos-switch input { flex: none; appearance: none; width: 44px; height: 24px; border-radius: 999px; background: var(--border); position: relative; margin: 2px 0 0; cursor: pointer; transition: background .15s; }
+.direct-photos-switch input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+.direct-photos-switch input:checked { background: var(--accent, #2f6b45); }
+.direct-photos-switch input:checked::after { left: 23px; }
+.direct-photos .banner { line-height: 1.55; }
+.direct-photos-status { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.ok-text { color: #2f6b45; }
+.warn-text { color: var(--warn); }

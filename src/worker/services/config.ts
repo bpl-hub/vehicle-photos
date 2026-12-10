@@ -47,6 +47,7 @@ export function validateSettingsPatch(patch: Partial<AppSettings>, current: AppS
       (next as unknown as Record<string, unknown>)[k] = v.trim();
     }
   }
+  if (!['worker', 'drive'].includes(next.imageSource)) throw badRequest('imageSource must be worker or drive.');
   if (!['window', 'cache'].includes(next.imageDisplayMode)) throw badRequest('imageDisplayMode must be window or cache.');
   if (!(DONE_SOUNDS as readonly string[]).includes(next.doneSound)) throw badRequest('doneSound must be voice, tone or off.');
   if (!OCR_PROVIDERS.includes(next.ocrProvider)) throw badRequest('Unknown OCR provider.');
