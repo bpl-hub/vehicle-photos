@@ -287,9 +287,34 @@ export function parcelFromCode(raw: string | null | undefined): string | null {
   return extractParcelNo(raw);
 }
 
-/** Combine the sources: majority wins; on a tie the barcode, then the QR code, then OCR. */
+/**
+ * Characters OCR confuses on printed labels (seen on Flash labels: "…JA4A" read as "…JAAA").
+ * Each maps to one shape, so two readings that differ only in these characters compare equal.
+ */
+const LOOKALIKE: Record<string, string> = { O: '0', D: '0', Q: '0', I: '1', L: '1', A: '4', B: '8', S: '5', Z: '2', G: '6' };
+const shape = (s: string) => [...s].map((c) => LOOKALIKE[c] ?? c).join('');
+
+/** OCR text that matches a decoded code except for a few look-alike characters (at most 3). */
+export function looksLikeSameParcel(ocr: string, code: string): boolean {
+  if (ocr.length !== code.length || shape(ocr) !== shape(code)) return false;
+  let diff = 0;
+  for (let i = 0; i < ocr.length; i++) if (ocr[i] !== code[i]) diff++;
+  return diff <= 3;
+}
+
+/**
+ * Combine the sources: majority wins; on a tie the barcode, then the QR code, then OCR.
+ *  - Barcode and QR are decoded with a checksum, so one of them alone is trusted ('ok').
+ *    Printed text read by OCR alone still needs a person ('single').
+ *  - OCR that differs from a decoded code only in look-alike characters (4/A, 0/O, 8/B…)
+ *    counts as the code: it confirms it instead of flagging a conflict.
+ */
 export function reconcileParcel(reads: ParcelReads): { value: string | null; check: Exclude<ParcelCheck, 'pending'> } {
-  const vals = (['barcode', 'qr', 'ocr'] as const).map((k) => reads[k]).filter((v): v is string => !!v && isParcelNo(v));
+  const ok = (v: string | null | undefined): v is string => !!v && isParcelNo(v);
+  const codes = [reads.barcode, reads.qr].filter(ok);
+  let ocr = ok(reads.ocr) ? reads.ocr : null;
+  if (ocr && !codes.includes(ocr)) ocr = codes.find((c) => looksLikeSameParcel(ocr!, c)) ?? ocr;
+  const vals = [...codes, ...(ocr ? [ocr] : [])];
   if (!vals.length) return { value: null, check: 'missing' };
   const counts = new Map<string, number>();
   for (const v of vals) counts.set(v, (counts.get(v) ?? 0) + 1);
@@ -297,5 +322,5 @@ export function reconcileParcel(reads: ParcelReads): { value: string | null; che
   const tie = [...counts.values()].filter((n) => n === best[1]).length > 1;
   const value = tie ? vals[0] : best[0];
   if (counts.size > 1) return { value, check: 'conflict' };
-  return { value, check: vals.length >= 2 ? 'ok' : 'single' };
+  return { value, check: vals.length >= 2 || codes.length ? 'ok' : 'single' };
 }
