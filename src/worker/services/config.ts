@@ -1,5 +1,5 @@
 import type { Env } from '../env';
-import { OCR_KINDS, STEP_IMAGE_EDGES } from '../../shared/types';
+import { OCR_KINDS, STEP_IMAGE_EDGES, isParcelOnly } from '../../shared/types';
 import { OCR_PROVIDERS, DEFAULT_SETTINGS, PROFILE_SETTING_KEYS, type ProfileFieldSettings, type ProfileSettingKey, type AppSettings, type Language, type WorkflowStep, type WorkflowVersion } from '../../shared/types';
 import { badRequest } from '../util';
 
@@ -71,10 +71,20 @@ export async function listProfiles(env: Env) {
   const { results } = await env.DB.prepare(
     `SELECT w.id, w.name, w.sort,
        (SELECT COUNT(*) FROM users u WHERE COALESCE(u.workflow_id, 'default') = w.id AND u.disabled = 0) AS user_count,
-       (SELECT MAX(v.id) FROM workflow_versions v WHERE v.workflow_id = w.id) AS current_version
+       (SELECT MAX(v.id) FROM workflow_versions v WHERE v.workflow_id = w.id) AS current_version,
+       (SELECT v.steps FROM workflow_versions v WHERE v.workflow_id = w.id ORDER BY v.id DESC LIMIT 1) AS steps
      FROM workflows w WHERE w.archived_at IS NULL ORDER BY w.sort, w.created_at`,
-  ).all<{ id: string; name: string; sort: number; user_count: number; current_version: number | null }>();
-  return results;
+  ).all<{ id: string; name: string; sort: number; user_count: number; current_version: number | null; steps: string | null }>();
+  return results.map(({ steps, ...p }) => ({ ...p, parcelOnly: isParcelOnly(safeSteps(steps)) }));
+}
+
+function safeSteps(s: string | null): WorkflowStep[] {
+  try {
+    const v = s ? JSON.parse(s) : [];
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function profileExists(env: Env, id: string) {
