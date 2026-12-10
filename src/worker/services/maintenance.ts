@@ -134,7 +134,7 @@ export async function cleanupExpired(env: Env, now = Date.now()) {
     env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)`).bind(now, now - 7 * 86400_000),
     env.DB.prepare(`DELETE FROM exports WHERE expires_at < ?`).bind(now),
     env.DB.prepare(`DELETE FROM login_attempts WHERE updated_at < ?`).bind(now - 86400_000),
-    env.DB.prepare(`DELETE FROM jobs WHERE status = 'done' AND updated_at < ?`).bind(now - 7 * 86400_000),
+    env.DB.prepare(`DELETE FROM jobs WHERE status = 'done' AND updated_at < ?`).bind(now - 3 * 86400_000),
   ]);
 }
 

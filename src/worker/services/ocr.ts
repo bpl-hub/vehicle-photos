@@ -108,9 +108,12 @@ export async function reserveVisionCall(env: Env, settings: AppSettings, now = D
 }
 
 // ---------- online Local OCR computers ----------
-/** A computer is "online" if it polled recently; the window always covers at least 2.5 poll intervals. */
+/** Idle computers ask up to 4x less often (ocr-agent/agent.mjs idleFactor), so the window covers 2.5 of those slow polls. */
+export const AGENT_MAX_IDLE_FACTOR = 4;
+
+/** A computer is "online" if it polled recently. */
 export function onlineWindowMs(settings: AppSettings) {
-  return Math.max(settings.agentOnlineSeconds, settings.agentPollSeconds * 2.5) * 1000;
+  return Math.max(settings.agentOnlineSeconds, settings.agentPollSeconds * AGENT_MAX_IDLE_FACTOR * 2.5) * 1000;
 }
 
 export async function onlineAgents(env: Env, settings: AppSettings, now = Date.now()) {
