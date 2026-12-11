@@ -739,6 +739,7 @@ function Row({
             ) : (
               <span className="mono">{r.parcelNo ?? '—'}</span>
             )}
+            <CopyButton text={r.parcelNo} />
           </div>
           {r.parcelCheck && r.parcelCheck !== 'ok' && (
             <div className="small">
@@ -771,6 +772,7 @@ function Row({
             ) : (
               <span className="mono">{r.parcelNo ?? '—'}</span>
             )}
+            <CopyButton text={r.parcelNo} />
             <ParcelCheckPill check={r.parcelCheck} reads={r.parcelReads} />
           </div>
         )}
@@ -827,6 +829,46 @@ function Row({
         </div>
       </td>
     </tr>
+  );
+}
+
+/** 📋 copy the parcel number (local only, no request). Shows ✓ for a moment after copying. */
+function CopyButton({ text }: { text?: string | null }) {
+  const [done, setDone] = useState<'ok' | 'fail' | null>(null);
+  if (!text) return null;
+  async function copy() {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text!);
+      ok = true;
+    } catch {
+      // Older browsers / no permission: the classic way.
+      const ta = document.createElement('textarea');
+      ta.value = text!;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        ok = document.execCommand('copy');
+      } catch {
+        ok = false;
+      }
+      ta.remove();
+    }
+    setDone(ok ? 'ok' : 'fail');
+    setTimeout(() => setDone(null), 1500);
+  }
+  return (
+    <button
+      type="button"
+      className={`btn btn-sm btn-icon copy-btn${done === 'ok' ? ' is-done' : ''}`}
+      onClick={() => void copy()}
+      title={done === 'ok' ? 'คัดลอกแล้ว' : done === 'fail' ? 'คัดลอกไม่ได้' : `คัดลอกเลขพัสดุ ${text}`}
+      aria-label={`คัดลอกเลขพัสดุ ${text}`}
+    >
+      {done === 'ok' ? '✓' : done === 'fail' ? '✕' : '📋'}
+    </button>
   );
 }
 
@@ -1014,6 +1056,7 @@ function SetViewer({
             startEditing={!!parcelOnly && !d.set.parcelNo}
             onSaved={(parcelNo) => saved({ parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none', parcelCheck: parcelNo ? 'ok' : 'missing' })}
           />
+          <CopyButton text={d.set.parcelNo} />
           <ParcelCheckPill check={d.set.parcelCheck} reads={d.set.parcelReads} />
           {d.set.parcelReads && <span className="small muted">{parcelReadsText(d.set.parcelReads)}</span>}
         </div>
