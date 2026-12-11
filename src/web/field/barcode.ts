@@ -1,3 +1,5 @@
+import { parcelFromCode } from '../../shared/plate';
+
 /**
  * Decode the dispatch-slip barcode on the phone itself (Chrome on Android has a built-in
  * BarcodeDetector). Free, offline and exact; on phones without it (e.g. iPhone) this returns
@@ -51,13 +53,41 @@ export function warmUpParcelReader() {
   loadZxing().catch(() => undefined);
 }
 
+type Found = { isValid: boolean; format: string; text: string };
+type Binarizer = 'LocalAverage' | 'GlobalHistogram' | 'FixedThreshold';
+type ParcelReader = (opts: { binarizer?: Binarizer }) => Promise<Found[]>;
+
+/**
+ * Pick one barcode and one QR code from what the reader found. A label stuck over an older
+ * label (returns) shows several codes: prefer the ones that are a parcel number.
+ */
+export function pickParcelCodes(found: Found[]): ParcelCodes {
+  const pick = (qr: boolean) => {
+    const all = found.filter((r) => r.isValid && (r.format === 'QRCode') === qr && r.text);
+    return (all.find((r) => parcelFromCode(r.text)) ?? all[0])?.text.slice(0, 500) ?? null;
+  };
+  return { barcode: pick(false), qr: pick(true) };
+}
+
+/**
+ * Blurry, low-contrast photos (PF-003838: a tilted return label with print streaks) defeat the
+ * reader's default local binarizer, while a global threshold still decodes the QR code.
+ * So when the first pass finds no parcel number, try the other two binarizers.
+ */
+export async function readParcelCodesWith(read: ParcelReader): Promise<ParcelCodes | null> {
+  let best: ParcelCodes | null = null;
+  for (const binarizer of [undefined, 'GlobalHistogram', 'FixedThreshold'] as const) {
+    const out = pickParcelCodes(await read(binarizer ? { binarizer } : {}));
+    if (parcelFromCode(out.barcode) || parcelFromCode(out.qr)) return out;
+    if (!best && (out.barcode || out.qr)) best = out;
+  }
+  return best;
+}
+
 export async function decodeParcelCodes(blob: Blob, timeoutMs = 3000): Promise<ParcelCodes | null> {
   const work = (async (): Promise<ParcelCodes | null> => {
     const z = await loadZxing();
-    const found = await z.readBarcodes(blob, { formats: ['Code128', 'Code39', 'QRCode'], tryHarder: true, maxNumberOfSymbols: 6 });
-    const pick = (qr: boolean) => found.find((r) => r.isValid && (r.format === 'QRCode') === qr && r.text)?.text.slice(0, 500) ?? null;
-    const out = { barcode: pick(false), qr: pick(true) };
-    return out.barcode || out.qr ? out : null;
+    return readParcelCodesWith((o) => z.readBarcodes(blob, { formats: ['Code128', 'Code39', 'QRCode'], tryHarder: true, maxNumberOfSymbols: 6, ...o }));
   })().catch(() => null);
   return Promise.race([work, new Promise<null>((r) => setTimeout(() => r(null), timeoutMs))]);
 }
