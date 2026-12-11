@@ -261,3 +261,5 @@
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
 .new-version { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
 .hidden-note { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.copy-btn { min-height: 26px; padding: 2px 7px; font-size: 13px; margin-left: 4px; vertical-align: middle; }
+.copy-btn.is-done { background: var(--accent-soft); color: var(--accent-strong); }
