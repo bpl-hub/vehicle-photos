@@ -1,3 +1,4 @@
+import { AlertSetup } from './Alerts';
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import type { AppSettings } from '../../shared/types';
@@ -245,6 +246,8 @@ export function DriveStorage() {
         <h1>Google Drive และการเก็บรักษา</h1>
       </div>
       {msg && <p className={`banner ${msg.ok ? 'banner-ok' : 'banner-bad'}`}>{msg.text}</p>}
+
+      <AlertSetup />
 
       <section className="card section">
         <h2>การเชื่อมต่อ Google Drive</h2>

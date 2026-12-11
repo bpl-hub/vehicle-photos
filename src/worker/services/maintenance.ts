@@ -1,3 +1,4 @@
+import { checkAlerts } from './alerts';
 import type { Env } from '../env';
 import { getDrive, effectiveRoot } from '../drive';
 import { bangkokDate } from '../../shared/time';
@@ -202,6 +203,8 @@ export async function scheduled(env: Env) {
   await evictCache(env, settings);
   await markAbandoned(env, settings.abandonAfterHours);
   await cleanupExpired(env);
+  // Quota / Drive / OCR-computer warnings (never lets a failure stop the cron).
+  await checkAlerts(env).catch((e) => console.warn('alert check failed', (e as Error).message));
 }
 
 export { enqueue };

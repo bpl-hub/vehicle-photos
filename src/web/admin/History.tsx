@@ -70,6 +70,7 @@ export function History() {
     return () => document.removeEventListener('click', close);
   }, [exportMenu]);
   const reqId = useRef(0);
+  const lastAutoOpen = useRef<string | null>(null);
 
   const timeError =
     !isValidTimeString(startTime) || !isValidTimeString(endTime)
@@ -100,6 +101,11 @@ export function History() {
         const res = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
         if (id !== reqId.current) return;
         setData(res);
+        // A whole parcel number with exactly one set: open its photos right away.
+        if (dir === 'first' && res.parcelExact && res.rows.length === 1 && res.rows[0].imagesAllowed && lastAutoOpen.current !== res.parcelExact) {
+          lastAutoOpen.current = res.parcelExact;
+          setViewing(res.rows[0].id);
+        }
         setOffset(
           dir === 'first' ? 0 : dir === 'last' ? Math.max(0, res.total - res.rows.length) : dir === 'next' ? prev!.offset + prev!.count : Math.max(0, prev!.offset - res.rows.length),
         );
@@ -399,6 +405,11 @@ export function History() {
             <progress max={exporting.total || 1} value={exporting.done} />
             <button className="btn btn-sm" onClick={() => exporting.ctrl.abort()}>ยกเลิก</button>
           </div>
+        )}
+        {data?.parcelExact && (
+          <p className="banner banner-ok small" role="status">
+            ค้นเลขพัสดุ {data.parcelExact} จากทุกวัน (ไม่ใช้ช่วงวันที่) · {data.total ? `เจอ ${data.total} ชุด` : 'ไม่เจอชุดที่มีเลขนี้'}
+          </p>
         )}
         {exportNote && <p className={`banner ${exportNote.ok ? 'banner-ok' : 'banner-warn'}`} role="status">{exportNote.text}</p>}
         {error && <p className="banner banner-bad">{error}</p>}

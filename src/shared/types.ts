@@ -149,6 +149,8 @@ export interface AppSettings {
   reviewEachPhoto: boolean;
   /** Sound after "Done": spoken Thai words + tone, tone only, or silent. */
   doneSound: DoneSound;
+  /** Telegram chat id that gets the quota / OCR alerts ('' = dashboard only). */
+  alertTelegramChatId: string;
 }
 
 export const DONE_SOUNDS = ['voice', 'tone', 'off'] as const;
@@ -185,6 +187,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   welcomeText: '',
   reviewEachPhoto: true,
   doneSound: 'voice',
+  alertTelegramChatId: '',
 };
 
 /** Field-app settings a capture profile may set for itself; anything absent follows the global ("ทั่วไป") value. */
@@ -336,4 +339,6 @@ export interface SetListResponse {
   pageSize: number;
   nextCursor: string | null;
   prevCursor: string | null;
+  /** The search was a whole parcel number: every date was searched (the date filter was ignored). */
+  parcelExact?: string | null;
 }

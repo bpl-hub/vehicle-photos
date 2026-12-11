@@ -50,6 +50,7 @@ export function validateSettingsPatch(patch: Partial<AppSettings>, current: AppS
   if (!['worker', 'drive'].includes(next.imageSource)) throw badRequest('imageSource must be worker or drive.');
   if (!['window', 'cache'].includes(next.imageDisplayMode)) throw badRequest('imageDisplayMode must be window or cache.');
   if (!(DONE_SOUNDS as readonly string[]).includes(next.doneSound)) throw badRequest('doneSound must be voice, tone or off.');
+  if (next.alertTelegramChatId && !/^(-?\d{3,20}|@[A-Za-z0-9_]{4,40})$/.test(next.alertTelegramChatId)) throw badRequest('Telegram chat id ต้องเป็นตัวเลข (เช่น -1001234567890) หรือ @ชื่อช่อง');
   if (!OCR_PROVIDERS.includes(next.ocrProvider)) throw badRequest('Unknown OCR provider.');
   if (next.cacheTargetPct >= next.cacheThresholdPct) throw badRequest('Cache target must be below the threshold.');
   if (!next.unknownPlateLabel) throw badRequest('The unknown-plate label cannot be empty.');

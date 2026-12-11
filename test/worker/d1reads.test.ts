@@ -4,6 +4,7 @@ import { meteredEnv } from './d1meter';
 import { getCurrentWorkflow, getSettings, saveSettings } from '../../src/worker/services/config';
 import { cleanupExpired, markAbandoned, processJobs, releaseWaitingQuota } from '../../src/worker/services/maintenance';
 import { claimDueJobs } from '../../src/worker/services/jobs';
+import { checkAlerts } from '../../src/worker/services/alerts';
 import { bangkokDate } from '../../src/shared/time';
 import type { AppSettings } from '../../src/shared/types';
 
@@ -158,5 +159,30 @@ describe('D1 rows read stay small on hot paths (free plan: 5M/day)', () => {
       admin.env = testEnv;
     }
     expect(m.meter.read, m.top()).toBeLessThanOrEqual(10);
+  });
+
+  it('whole parcel number: found on any date with one index lookup', async () => {
+    await testEnv.DB.prepare(`UPDATE rounds SET parcel_no = 'TH' || (10000 + seq - 900000) || 'ABCDEF' WHERE id LIKE 'old-%'`).run();
+    const m = meteredEnv();
+    admin.env = m.env;
+    let r;
+    try {
+      // No date in the query, like the dashboard sends when a full number is typed (today's range is ignored anyway).
+      r = await admin.json('GET', `/api/admin/sets?q=TH10777ABCDEF&startDate=2026-12-01&endDate=2026-12-01&startTime=00:00:00&endTime=23:59:59`);
+    } finally {
+      admin.env = testEnv;
+    }
+    expect(r.status).toBe(200);
+    expect(r.body.total).toBe(1);
+    expect(r.body.parcelExact).toBe('TH10777ABCDEF');
+    expect(r.body.rows[0].publicId).toBe('OLD-777');
+    expect(m.meter.read, m.top()).toBeLessThanOrEqual(40);
+  });
+
+  it('alert check (15-minute cron) reads a handful of rows', async () => {
+    await checkAlerts(testEnv); // first run asks Drive for its size (hourly)
+    const m = meteredEnv();
+    await checkAlerts(m.env);
+    expect(m.meter.read, m.top()).toBeLessThanOrEqual(25);
   });
 });

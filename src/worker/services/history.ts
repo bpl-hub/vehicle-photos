@@ -1,7 +1,7 @@
 import type { AuthUser, Env } from '../env';
 import type { AppSettings, SetListResponse, SetRow } from '../../shared/types';
 import { addDays, bangkokDate } from '../../shared/time';
-import { normalizeBarCode, normalizeParcelNo, normalizePlate, reverseText } from '../../shared/plate';
+import { isParcelNo, normalizeBarCode, normalizeParcelNo, normalizePlate, reverseText } from '../../shared/plate';
 import { can } from '../auth/permissions';
 import { badRequest, forbidden } from '../util';
 import type { DriveClient } from '../drive/types';
@@ -55,10 +55,20 @@ function decodeCursor(s: string): Cursor {
   }
 }
 
+/** The search text is a whole parcel number (not a part of one): search every date. */
+export function exactParcelSearch(text: string | null | undefined): string | null {
+  const t = (text ?? '').trim();
+  if (!t || t.length > 40) return null;
+  const n = normalizeParcelNo(t);
+  return isParcelNo(n) ? n : null;
+}
+
 export function buildWhere(user: AuthUser, q: HistoryQuery): { sql: string; binds: unknown[] } {
   const where: string[] = [];
   const binds: unknown[] = [];
-  if (q.fromMs != null || q.toMs != null) {
+  // A complete parcel number ("TH01179ERBF…") finds its set on ANY date: one exact index lookup.
+  const fullParcel = exactParcelSearch(q.q);
+  if (!fullParcel && (q.fromMs != null || q.toMs != null)) {
     if (q.fromMs == null || q.toMs == null) throw badRequest('Both ends of the interval are required.');
     if (!Number.isFinite(q.fromMs) || !Number.isFinite(q.toMs)) throw badRequest('Invalid interval.');
     if (q.toMs < q.fromMs) throw badRequest('The end of the interval is before its start.');
@@ -99,7 +109,10 @@ export function buildWhere(user: AuthUser, q: HistoryQuery): { sql: string; bind
     binds.push(q.operatorId);
   }
   const text = (q.q ?? '').trim();
-  if (text) {
+  if (fullParcel) {
+    where.push('r.parcel_no = ?');
+    binds.push(fullParcel);
+  } else if (text) {
     if (text.length > 60) throw badRequest('Search text is too long.');
     const ors: string[] = [];
     const idMatch = /^(?:pf-?)?0*(\d{1,9})$/i.exec(text);
@@ -169,9 +182,12 @@ export async function listSets(
   const desc = newestFirst !== reverse;
   const order = desc ? 'DESC' : 'ASC';
 
-  const rowsSql = `SELECT r.*, u.display_name AS operator_name FROM rounds r JOIN users u ON u.id = r.operator_id
+  // A whole parcel number: make SQLite use the parcel index (it would otherwise walk the
+  // started_at index for the ORDER BY and read every set).
+  const from = exactParcelSearch(q.q) ? 'rounds r INDEXED BY idx_rounds_parcel_no' : 'rounds r';
+  const rowsSql = `SELECT r.*, u.display_name AS operator_name FROM ${from} JOIN users u ON u.id = r.operator_id
     ${whereSql}${cursorSql} ORDER BY r.started_at ${order}, r.id ${order} LIMIT ?`;
-  const countSql = `SELECT COUNT(*) AS n FROM rounds r ${whereSql}`;
+  const countSql = `SELECT COUNT(*) AS n FROM ${from} ${whereSql}`;
 
   const [rowsRes, countRes] = await env.DB.batch([
     env.DB.prepare(rowsSql).bind(...binds, ...cursorBinds, pageSize + 1),
@@ -205,6 +221,7 @@ export async function listSets(
     pageSize,
     nextCursor: hasNext && last ? encodeCursor({ s: last.started_at, id: last.id }) : null,
     prevCursor: hasPrev && first ? encodeCursor({ s: first.started_at, id: first.id }) : null,
+    parcelExact: exactParcelSearch(q.q),
   };
 }
 

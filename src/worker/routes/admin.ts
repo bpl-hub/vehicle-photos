@@ -34,6 +34,7 @@ import {
   validateSteps,
 } from '../services/config';
 import { listSets, type HistoryQuery, isRecent } from '../services/history';
+import { acknowledgeAlert, activeAlerts, ALERT_KEYS, alertSetup, sendTelegram, type AlertKey } from '../services/alerts';
 import { changeImageVisibility, changeVisibility, loadVisibleSet, setDetails, updatePlate, type SetAction } from '../services/sets';
 import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/cache';
 import { audit } from '../services/audit';
@@ -104,6 +105,7 @@ admin.get('/me', async (c) => {
     settings: { defaultLanguage: settings.defaultLanguage, unknownPlateLabel: settings.unknownPlateLabel },
     export: can(user.role, 'sets.export') ? await exportStatus(c.env, user) : null,
     today: bangkokDate(Date.now()),
+    alerts: can(user.role, 'storage.view') ? await activeAlerts(c.env) : [],
   });
 });
 
@@ -711,7 +713,43 @@ async function clearLoginLocks(env: AppBindings['Bindings'], username: string) {
 }
 
 /** Presence ping: the auth middleware refreshes the session's last-seen time. */
-admin.get('/ping', (c) => c.json({ ok: true }));
+// The presence ping (every 5.5 min) also carries the alerts, so the warning bar costs no extra request.
+admin.get('/ping', async (c) => c.json({ ok: true, alerts: can(c.get('user').role, 'storage.view') ? await activeAlerts(c.env) : undefined }));
+
+// ---------- Alerts: D1 quota, Drive storage, Local OCR offline ----------
+admin.get('/alerts', requirePermission('storage.view'), async (c) => {
+  const settings = await getSettings(c.env);
+  return c.json({ alerts: await activeAlerts(c.env), setup: alertSetup(c.env, settings) });
+});
+
+admin.post('/alerts/:key/ack', requirePermission('storage.manage'), async (c) => {
+  const key = c.req.param('key') as AlertKey;
+  if (!ALERT_KEYS.includes(key)) throw notFound('Unknown alert.');
+  await acknowledgeAlert(c.env, key);
+  await audit(c.env, c.get('user'), 'alert.ack', { type: 'alert', id: key }, undefined, clientIp(c));
+  return c.json({ ok: true, alerts: await activeAlerts(c.env) });
+});
+
+admin.put('/alerts/config', requirePermission('storage.manage'), async (c) => {
+  const { chatId } = await readJson<{ chatId: string }>(c);
+  const current = await getSettings(c.env);
+  const next = validateSettingsPatch({ alertTelegramChatId: String(chatId ?? '').trim() }, current);
+  await saveSettings(c.env, next, c.get('user').id, Date.now());
+  await audit(c.env, c.get('user'), 'alert.config', { type: 'alert' }, { telegram: !!next.alertTelegramChatId }, clientIp(c));
+  return c.json({ setup: alertSetup(c.env, next) });
+});
+
+/** Test message with no real data in it. */
+admin.post('/alerts/test', requirePermission('storage.manage'), async (c) => {
+  const settings = await getSettings(c.env);
+  if (!settings.alertTelegramChatId) throw badRequest('ใส่ Telegram chat id ก่อน');
+  try {
+    await sendTelegram(c.env, settings.alertTelegramChatId, '✅ ทดสอบการแจ้งเตือนจาก Vehicle Photos (ข้อความทดสอบ ไม่มีข้อมูลจริง)');
+  } catch (e) {
+    throw badRequest(`ส่งไม่สำเร็จ: ${(e as Error).message}`);
+  }
+  return c.json({ ok: true });
+});
 
 /** A device counts as "online now" if its session was seen within this window (pings every 5.5 min, written every 5). */
 const ONLINE_WINDOW_MS = 11 * 60_000;
