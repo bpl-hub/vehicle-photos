@@ -20,10 +20,12 @@ describe('authentication & role enforcement', () => {
     expect(r.status).toBe(403);
   });
 
-  it('reviewers can view history but cannot hide sets or manage users', async () => {
+  it('reviewers can view history and hide (check) whole sets, but not remove sets or manage users', async () => {
     const { client } = await loggedIn('admin', 'reviewer');
     expect((await client.json('GET', '/api/admin/sets')).status).toBe(200);
-    expect((await client.json('POST', '/api/admin/sets/x/hide')).status).toBe(403);
+    // Allowed now (owner 2026-12-11): an unknown set is 404, not 403.
+    expect((await client.json('POST', '/api/admin/sets/x/hide')).status).toBe(404);
+    expect((await client.json('POST', '/api/admin/sets/x/remove')).status).toBe(403);
     expect((await client.json('GET', '/api/admin/users')).status).toBe(403);
     expect((await client.json('PUT', '/api/admin/settings', { unknownPlateLabel: 'x' })).status).toBe(403);
   });

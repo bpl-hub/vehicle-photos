@@ -6,9 +6,13 @@ import type { Role } from '../../shared/types';
  */
 export const PERMISSIONS = {
   'sets.view': ['super_admin', 'admin', 'reviewer'],
-  'sets.viewHidden': ['super_admin', 'admin'],
+  /** Reviewers too: they hide sets they have checked and may need to find / unhide them. */
+  'sets.viewHidden': ['super_admin', 'admin', 'reviewer'],
   'sets.viewRemoved': ['super_admin'],
+  /** Hide / unhide single photos inside a set. */
   'sets.hide': ['super_admin', 'admin'],
+  /** Hide / unhide a WHOLE set from the list ("✓ ซ่อน" = checked). Owner 2026-12-11: reviewers too. */
+  'sets.check': ['super_admin', 'admin', 'reviewer'],
   'sets.remove': ['super_admin', 'admin'],
   'sets.restore': ['super_admin'],
   'sets.editPlate': ['super_admin', 'admin'],

@@ -528,7 +528,7 @@ export function History() {
                   onView={() => setViewing(r.id)}
                   onDetails={() => setDetails(r.id)}
                   onDelete={me.can('sets.remove') ? () => setDeleting([r.id]) : undefined}
-                  onHide={me.can('sets.hide') ? () => void hideSet(r, !r.hidden) : undefined}
+                  onHide={me.can('sets.check') ? () => void hideSet(r, !r.hidden) : undefined}
                   parcelOnly={parcelOnlyIds.has(r.workflowId ?? 'default')}
                   profileName={profiles.length > 1 ? profiles.find((p) => p.id === r.workflowId)?.name : undefined}
                   canEditPlate={me.can('sets.editPlate')}
@@ -1383,10 +1383,10 @@ function SetDetails({ id, onClose, onChanged, onRowChanged }: { id: string; onCl
           {msg && <p className="banner banner-ok">{msg}</p>}
 
           <div className="details-actions">
-            {me.can('sets.hide') && !d.hiddenAt && !d.removedAt && (
+            {me.can('sets.check') && !d.hiddenAt && !d.removedAt && (
               <button className="btn" disabled={busy} onClick={() => void act('hide', 'ซ่อนชุดนี้ทั้งชุดจากประวัติปกติ? ไฟล์ใน Drive จะไม่ถูกแตะต้อง')}>ซ่อนชุด</button>
             )}
-            {me.can('sets.hide') && d.hiddenAt && !d.removedAt && (
+            {me.can('sets.check') && d.hiddenAt && !d.removedAt && (
               <button className="btn" disabled={busy} onClick={() => void act('unhide', 'แสดงชุดนี้ในประวัติปกติอีกครั้ง?')}>เลิกซ่อน</button>
             )}
             {me.can('sets.remove') && !d.removedAt && (
