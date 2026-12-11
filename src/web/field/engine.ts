@@ -42,6 +42,8 @@ export interface StoredImage {
   barCode?: string | null;
   /** Parcel label: barcode / QR decoded from this photo on the phone. */
   parcelCodes?: { barcode: string | null; qr: string | null } | null;
+  /** Parcel label: number typed by the operator because nothing could be decoded. */
+  manualParcelNo?: string | null;
   status: 'queued' | 'uploading' | 'uploaded' | 'failed' | 'superseded';
   attempts: number;
   error?: string;
@@ -285,7 +287,7 @@ export class CaptureEngine {
   }
 
   /** Accept a photo for a step. Returns immediately after it is persisted locally. */
-  async accept(stepId: string, blob: Blob, source: ImageSource, meta: { captureTime?: number | null; exifTime?: string | null; barCode?: string | null; parcelCodes?: { barcode: string | null; qr: string | null } | null } = {}) {
+  async accept(stepId: string, blob: Blob, source: ImageSource, meta: { captureTime?: number | null; exifTime?: string | null; barCode?: string | null; parcelCodes?: { barcode: string | null; qr: string | null } | null; manualParcelNo?: string | null } = {}) {
     if (this.state.finalize.status === 'pending') return;
     const wf = this.round?.workflow ?? this.latestWorkflow;
     const step = wf.steps.find((s) => s.id === stepId);
@@ -319,6 +321,7 @@ export class CaptureEngine {
       exifTime: meta.exifTime ?? null,
       barCode: meta.barCode ?? null,
       parcelCodes: meta.parcelCodes ?? null,
+      manualParcelNo: meta.manualParcelNo ?? null,
       status: 'queued',
       attempts: 0,
     };
@@ -623,7 +626,7 @@ export class CaptureEngine {
         const tUploaded = this.now();
         const done = await this.deps.transport.complete(
           begin.image.id,
-          { displayFileId, originalFileId, displayBytes: rendered.display.size, originalBytes: uploads.original ? prepared.original.size : undefined, barCode: img.barCode ?? undefined, parcelCodes: img.parcelCodes ?? undefined },
+          { displayFileId, originalFileId, displayBytes: rendered.display.size, originalBytes: uploads.original ? prepared.original.size : undefined, barCode: img.barCode ?? undefined, parcelCodes: img.parcelCodes ?? undefined, manualParcelNo: img.manualParcelNo ?? undefined },
           ctrl.signal,
         );
         if (!done.active || !this.isActive(localId)) return;

@@ -107,7 +107,7 @@ describe('parcel label step', () => {
     await publishWorkflow(testEnv, original.steps, 'restore', admin.user.id, Date.now());
   });
 
-  async function captureRound(field: Client, parcelCodes?: { barcode?: string | null; qr?: string | null }) {
+  async function captureRound(field: Client, parcelCodes?: { barcode?: string | null; qr?: string | null }, manualParcelNo?: string) {
     const wf = await getCurrentWorkflow(testEnv);
     const round = rid();
     let roundId = '';
@@ -116,7 +116,7 @@ describe('parcel label step', () => {
       roundId = b.body.round.id;
       const d = await putToDrive(field, b.body.uploads.display.url);
       const o = b.body.uploads.original ? await putToDrive(field, b.body.uploads.original.url) : null;
-      await field.json('POST', `/api/field/images/${b.body.image.id}/complete`, { displayFileId: d, originalFileId: o, parcelCodes: i === 0 ? parcelCodes : undefined });
+      await field.json('POST', `/api/field/images/${b.body.image.id}/complete`, { displayFileId: d, originalFileId: o, parcelCodes: i === 0 ? parcelCodes : undefined, manualParcelNo: i === 0 ? manualParcelNo : undefined });
     }
     return roundId;
   }
@@ -171,5 +171,15 @@ describe('parcel label step', () => {
     // Fixed by hand → no longer flagged.
     await admin.json('PUT', `/api/admin/sets/${r1}/parcel`, { parcelNo: 'TH65019DYA1W7C' });
     expect((await admin.json('GET', `/api/admin/sets?status=all&plate=parcelcheck&operatorId=${op.user.id}`)).body.total).toBe(1);
+  });
+
+  it('QR unreadable and the operator typed the number ("พิมพ์เลขพัสดุเอง"): saved as typed, no OCR call spent', async () => {
+    const op = await loggedIn('field', 'operator');
+    const r = await captureRound(op.client, { barcode: null, qr: null }, ' th01179erbf ');
+    expect(visionCalls).toEqual([]);
+    expect(await round(r)).toMatchObject({ parcel_no: 'TH01179ERBF', parcel_no_source: 'manual', parcel_check: 'ok' });
+    // A later OCR result never replaces it.
+    await recordParcelReads(testEnv, r, { ocr: 'TH65019DYA1W7C' });
+    expect(await round(r)).toMatchObject({ parcel_no: 'TH01179ERBF', parcel_no_source: 'manual' });
   });
 });

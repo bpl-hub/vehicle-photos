@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { api } from './api';
 import { isIdle, onWake, trackActivity } from './activity';
 
@@ -9,15 +9,17 @@ import { isIdle, onWake, trackActivity } from './activity';
 export const PRESENCE_PING_MS = 5.5 * 60_000;
 
 /** @param stopWhenIdle stop pinging after 10 minutes without mouse/touch/keyboard input (dashboard). */
-export function usePresence(url: string | null, opts: { stopWhenIdle?: boolean } = {}) {
+export function usePresence(url: string | null, opts: { stopWhenIdle?: boolean; onResult?: (body: any) => void } = {}) {
   const stopWhenIdle = !!opts.stopWhenIdle;
+  const onResult = useRef(opts.onResult);
+  onResult.current = opts.onResult;
   useEffect(() => {
     if (!url) return;
     if (stopWhenIdle) trackActivity();
     const ping = () => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
       if (stopWhenIdle && isIdle()) return;
-      void api('GET', url).catch(() => undefined);
+      void api('GET', url).then((b) => onResult.current?.(b), () => undefined);
     };
     const t = setInterval(ping, PRESENCE_PING_MS);
     document.addEventListener('visibilitychange', ping);

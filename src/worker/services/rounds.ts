@@ -1,5 +1,5 @@
-import { applyBarCode, recordParcelReads } from './ocr';
-import { parcelFromCode } from '../../shared/plate';
+import { applyBarCode, recordParcelReads, setParcelManual } from './ocr';
+import { normalizeParcelNo, parcelFromCode } from '../../shared/plate';
 import type { AuthUser, Env } from '../env';
 import type {
   BeginImageRequest,
@@ -282,7 +282,10 @@ export async function completeImage(
     // Parcel label: the phone decoded the barcode / QR from this photo; OCR reads the printed text.
     // Barcode and QR agreeing is already confirmed, so no OCR call is spent on it.
     const codes = input.parcelCodes ?? {};
-    const willRead = settings.ocrProvider !== 'none';
+    // Nothing could be decoded on the phone and the operator typed the number ("พิมพ์เลขพัสดุเอง"):
+    // a typed number wins and counts as checked, so no OCR call is spent on this photo.
+    const typed = normalizeParcelNo(String(input.manualParcelNo ?? '').slice(0, 60)).slice(0, 30);
+    const willRead = settings.ocrProvider !== 'none' && !typed;
     const r = await recordParcelReads(
       env,
       round.id,
@@ -290,6 +293,7 @@ export async function completeImage(
       { reset: true, pending: willRead, now },
     );
     if (willRead && r && r.check !== 'ok') await enqueueStmt(env, 'ocr', round.id, { imageId, kind: 'parcel' }, now).run();
+    if (typed) await setParcelManual(env, round.id, typed, now);
   } else if (step?.ocr && settings.ocrProvider !== 'none' && round.plate_source !== 'manual') {
     await env.DB.batch([
       enqueueStmt(env, 'ocr', round.id, { imageId, kind: step.ocrKind ?? 'plate' }, now),

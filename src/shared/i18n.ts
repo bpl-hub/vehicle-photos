@@ -78,6 +78,13 @@ export const TRANSLATION_KEYS = [
   'close',
   'speed_stats',
   'speed_detail',
+  'parcel_unreadable_title',
+  'parcel_unreadable_hint',
+  'use_this_photo',
+  'type_parcel_no',
+  'parcel_no_label',
+  'parcel_no_placeholder',
+  'parcel_no_invalid',
 ] as const;
 
 export type TranslationKey = (typeof TRANSLATION_KEYS)[number];
@@ -157,6 +164,13 @@ export const BUILTIN_TRANSLATIONS: Record<string, Record<TranslationKey, string>
     zoom: 'Zoom',
     photo_unreadable: 'This photo could not be read on this phone. Tap the step and retake it.',
     slip_top: '“Proof of Van Dispatching” at the top',
+    parcel_unreadable_title: 'Could not read the QR / barcode',
+    parcel_unreadable_hint: 'Retake it, use this photo anyway, or type the parcel number yourself.',
+    use_this_photo: 'Use this photo',
+    type_parcel_no: 'Type parcel no.',
+    parcel_no_label: 'Parcel number',
+    parcel_no_placeholder: 'e.g. TH01179ERBF',
+    parcel_no_invalid: 'Letters and numbers only',
   },
   th: {
     app_name: 'ถ่ายรูปรถ',
@@ -232,6 +246,13 @@ export const BUILTIN_TRANSLATIONS: Record<string, Record<TranslationKey, string>
     zoom: 'ซูม',
     photo_unreadable: 'รูปนี้อ่านในเครื่องไม่ได้ แตะขั้นตอนนี้แล้วถ่ายใหม่',
     slip_top: 'หัวกระดาษ (Proof of Van Dispatching) อยู่ด้านบน',
+    parcel_unreadable_title: 'อ่าน QR / บาร์โค้ดไม่ได้',
+    parcel_unreadable_hint: 'ถ่ายใหม่ หรือใช้รูปนี้ไปเลย หรือพิมพ์เลขพัสดุเอง',
+    use_this_photo: 'ใช้รูปนี้',
+    type_parcel_no: 'พิมพ์เลขพัสดุเอง',
+    parcel_no_label: 'เลขพัสดุ',
+    parcel_no_placeholder: 'เช่น TH01179ERBF',
+    parcel_no_invalid: 'ใช้ได้เฉพาะตัวอักษรอังกฤษและตัวเลข',
   },
 };
 

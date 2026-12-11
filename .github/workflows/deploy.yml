@@ -57,6 +57,9 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_VISION_API_KEY: ${{ secrets.GOOGLE_VISION_API_KEY }}
           AIFORTHAI_API_KEY: ${{ secrets.AIFORTHAI_API_KEY }}
+          # Optional alerts: read-only Cloudflare analytics key (D1 quota) and Telegram bot key.
+          CF_ANALYTICS_KEY: ${{ secrets.CF_ANALYTICS_KEY }}
+          TELEGRAM_BOT_KEY: ${{ secrets.TELEGRAM_BOT_KEY }}
         run: |
           existing=$(npx wrangler secret list 2>/dev/null || echo "[]")
           url="${{ steps.deploy.outputs.url }}"
@@ -68,7 +71,12 @@ jobs:
             echo "Generating TOKEN_ENC_KEY (once)…"
             openssl rand -base64 32 | tr -d '\n' | npx wrangler secret put TOKEN_ENC_KEY > /dev/null
           fi
-          for name in SETUP_TOKEN GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_VISION_API_KEY AIFORTHAI_API_KEY; do
+          # The D1 quota alert needs the account id next to the analytics key.
+          if [ -n "$CF_ANALYTICS_KEY" ]; then
+            printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | npx wrangler secret put CF_ACCOUNT_ID > /dev/null
+            echo "Set CF_ACCOUNT_ID"
+          fi
+          for name in SETUP_TOKEN GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_VISION_API_KEY AIFORTHAI_API_KEY CF_ANALYTICS_KEY TELEGRAM_BOT_KEY; do
             value="${!name}"
             if [ -n "$value" ]; then
               printf '%s' "$value" | npx wrangler secret put "$name" > /dev/null

@@ -1,3 +1,4 @@
+import { AlertBar, type ActiveAlert } from './Alerts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePresence } from '../shared/presence';
 import { api, ApiError } from '../shared/api';
@@ -48,7 +49,9 @@ export function App() {
     }
   }, []);
   useEffect(() => void load(), [load]);
-  usePresence(me ? '/api/admin/ping' : null, { stopWhenIdle: true });
+  const [alerts, setAlerts] = useState<ActiveAlert[]>([]);
+  useEffect(() => setAlerts(me?.alerts ?? []), [me]);
+  usePresence(me ? '/api/admin/ping' : null, { stopWhenIdle: true, onResult: (b) => Array.isArray(b?.alerts) && setAlerts(b.alerts) });
 
   const value = useMemo<Me | null>(() => (me ? { ...me, can: (p: string) => me.permissions.includes(p) } : null), [me]);
 
@@ -98,6 +101,7 @@ export function App() {
         </aside>
         <main className="content">
           {value.demo && <div className="banner banner-demo">โหมด DEMO — Google Drive ถูกจำลองในเครื่องและมีบัญชีทดสอบ ห้ามใช้กับข้อมูลจริง</div>}
+          <AlertBar alerts={alerts} onChange={setAlerts} />
           {active?.path === 'history' && <History />}
           {active?.path === 'field' && <FieldConfig />}
           {active?.path === 'workflow' && <WorkflowConfig />}

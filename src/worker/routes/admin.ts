@@ -34,7 +34,8 @@ import {
   validateSteps,
 } from '../services/config';
 import { listSets, type HistoryQuery, isRecent } from '../services/history';
-import { changeVisibility, loadVisibleSet, setDetails, updatePlate, type SetAction } from '../services/sets';
+import { acknowledgeAlert, activeAlerts, ALERT_KEYS, alertSetup, sendTelegram, type AlertKey } from '../services/alerts';
+import { changeImageVisibility, changeVisibility, loadVisibleSet, setDetails, updatePlate, type SetAction } from '../services/sets';
 import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/cache';
 import { audit } from '../services/audit';
 import { connectedAgents, kickAgent, notifyLocalOcr } from '../ocrhub';
@@ -104,6 +105,7 @@ admin.get('/me', async (c) => {
     settings: { defaultLanguage: settings.defaultLanguage, unknownPlateLabel: settings.unknownPlateLabel },
     export: can(user.role, 'sets.export') ? await exportStatus(c.env, user) : null,
     today: bangkokDate(Date.now()),
+    alerts: can(user.role, 'storage.view') ? await activeAlerts(c.env) : [],
   });
 });
 
@@ -306,6 +308,10 @@ admin.post('/sets/:id/:action{hide|unhide|remove|restore}', async (c) => {
   return c.json({ ok: true });
 });
 
+admin.post('/images/:id/:action{hide|unhide}', requirePermission('sets.hide'), async (c) => {
+  return c.json(await changeImageVisibility(c.env, c.get('user'), c.req.param('id'), c.req.param('action') === 'hide', clientIp(c)));
+});
+
 admin.put('/sets/:id/barcode', requirePermission('sets.editPlate'), async (c) => {
   const { barCode } = await readJson<{ barCode: string }>(c);
   const id = c.req.param('id');
@@ -358,6 +364,7 @@ async function serveImage(c: any, imageId: string, kind: CacheKind, allowOld: bo
   const img = await env.DB.prepare(`SELECT * FROM images WHERE id = ?`).bind(imageId).first();
   if (!img || !img.uploaded_at) throw notFound('Image not available.');
   const round = await loadVisibleSet(env, c.get('user'), img.round_id);
+  if (img.hidden_at && !can(c.get('user').role, 'sets.hide')) throw notFound('Image not available.');
   if (round.drive_trashed_at) throw new ApiError(410, 'drive_trashed', 'รูปของชุดนี้ถูกย้ายไปถังขยะ Drive แล้ว');
   const settings = await getSettings(env);
   const recent = isRecent(round.op_date, settings, Date.now());
@@ -402,7 +409,7 @@ admin.post('/exports', requirePermission('sets.export'), async (c) => {
     sets.push({
       ...d.set,
       steps: d.steps.map((s) => {
-        const active = d.set.driveTrashed ? undefined : s.images.find((i) => i.active && i.uploadedAt);
+        const active = d.set.driveTrashed ? undefined : s.images.find((i) => i.active && i.uploadedAt && !i.hidden);
         return {
           id: s.id,
           label: s.label,
@@ -706,7 +713,43 @@ async function clearLoginLocks(env: AppBindings['Bindings'], username: string) {
 }
 
 /** Presence ping: the auth middleware refreshes the session's last-seen time. */
-admin.get('/ping', (c) => c.json({ ok: true }));
+// The presence ping (every 5.5 min) also carries the alerts, so the warning bar costs no extra request.
+admin.get('/ping', async (c) => c.json({ ok: true, alerts: can(c.get('user').role, 'storage.view') ? await activeAlerts(c.env) : undefined }));
+
+// ---------- Alerts: D1 quota, Drive storage, Local OCR offline ----------
+admin.get('/alerts', requirePermission('storage.view'), async (c) => {
+  const settings = await getSettings(c.env);
+  return c.json({ alerts: await activeAlerts(c.env), setup: alertSetup(c.env, settings) });
+});
+
+admin.post('/alerts/:key/ack', requirePermission('storage.manage'), async (c) => {
+  const key = c.req.param('key') as AlertKey;
+  if (!ALERT_KEYS.includes(key)) throw notFound('Unknown alert.');
+  await acknowledgeAlert(c.env, key);
+  await audit(c.env, c.get('user'), 'alert.ack', { type: 'alert', id: key }, undefined, clientIp(c));
+  return c.json({ ok: true, alerts: await activeAlerts(c.env) });
+});
+
+admin.put('/alerts/config', requirePermission('storage.manage'), async (c) => {
+  const { chatId } = await readJson<{ chatId: string }>(c);
+  const current = await getSettings(c.env);
+  const next = validateSettingsPatch({ alertTelegramChatId: String(chatId ?? '').trim() }, current);
+  await saveSettings(c.env, next, c.get('user').id, Date.now());
+  await audit(c.env, c.get('user'), 'alert.config', { type: 'alert' }, { telegram: !!next.alertTelegramChatId }, clientIp(c));
+  return c.json({ setup: alertSetup(c.env, next) });
+});
+
+/** Test message with no real data in it. */
+admin.post('/alerts/test', requirePermission('storage.manage'), async (c) => {
+  const settings = await getSettings(c.env);
+  if (!settings.alertTelegramChatId) throw badRequest('ใส่ Telegram chat id ก่อน');
+  try {
+    await sendTelegram(c.env, settings.alertTelegramChatId, '✅ ทดสอบการแจ้งเตือนจาก Vehicle Photos (ข้อความทดสอบ ไม่มีข้อมูลจริง)');
+  } catch (e) {
+    throw badRequest(`ส่งไม่สำเร็จ: ${(e as Error).message}`);
+  }
+  return c.json({ ok: true });
+});
 
 /** A device counts as "online now" if its session was seen within this window (pings every 5.5 min, written every 5). */
 const ONLINE_WINDOW_MS = 11 * 60_000;

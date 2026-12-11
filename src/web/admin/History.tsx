@@ -7,6 +7,7 @@ import { useMe } from './context';
 import { exportSets } from './exports';
 import { EXPORT_FORMAT_LABELS, type ExportFormat, type ExportStatus } from '../../shared/exports';
 import { ocrSourceLabel } from './OcrPage';
+import { photoBaseName, photoFileName, savePhotos } from './savephotos';
 
 type Dir = 'first' | 'next' | 'prev' | 'last';
 
@@ -69,6 +70,7 @@ export function History() {
     return () => document.removeEventListener('click', close);
   }, [exportMenu]);
   const reqId = useRef(0);
+  const lastAutoOpen = useRef<string | null>(null);
 
   const timeError =
     !isValidTimeString(startTime) || !isValidTimeString(endTime)
@@ -99,6 +101,11 @@ export function History() {
         const res = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
         if (id !== reqId.current) return;
         setData(res);
+        // A whole parcel number with exactly one set: open its photos right away.
+        if (dir === 'first' && res.parcelExact && res.rows.length === 1 && res.rows[0].imagesAllowed && lastAutoOpen.current !== res.parcelExact) {
+          lastAutoOpen.current = res.parcelExact;
+          setViewing(res.rows[0].id);
+        }
         setOffset(
           dir === 'first' ? 0 : dir === 'last' ? Math.max(0, res.total - res.rows.length) : dir === 'next' ? prev!.offset + prev!.count : Math.max(0, prev!.offset - res.rows.length),
         );
@@ -118,6 +125,8 @@ export function History() {
   }, [load]);
 
   const rows = data?.rows ?? [];
+  /** Change one row in place (an edit in the list or in the photo-set view): no reload, page stays. */
+  const patchRow = (id: string, patch: Partial<SetRow>) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === id ? { ...x, ...patch } : x)) } : d));
   /** Profiles that only read parcel numbers (e.g. NODATA). Their rows show just "เลขพัสดุ". */
   const parcelOnlyIds = new Set(profiles.filter((p) => p.parcelOnly).map((p) => p.id));
   const parcelRows = rows.filter((r) => parcelOnlyIds.has(r.workflowId ?? 'default')).length;
@@ -397,6 +406,11 @@ export function History() {
             <button className="btn btn-sm" onClick={() => exporting.ctrl.abort()}>ยกเลิก</button>
           </div>
         )}
+        {data?.parcelExact && (
+          <p className="banner banner-ok small" role="status">
+            ค้นเลขพัสดุ {data.parcelExact} จากทุกวัน (ไม่ใช้ช่วงวันที่) · {data.total ? `เจอ ${data.total} ชุด` : 'ไม่เจอชุดที่มีเลขนี้'}
+          </p>
+        )}
         {exportNote && <p className={`banner ${exportNote.ok ? 'banner-ok' : 'banner-warn'}`} role="status">{exportNote.text}</p>}
         {error && <p className="banner banner-bad">{error}</p>}
         <div className="table-scroll">
@@ -445,11 +459,9 @@ export function History() {
                   parcelOnly={parcelOnlyIds.has(r.workflowId ?? 'default')}
                   profileName={profiles.length > 1 ? profiles.find((p) => p.id === r.workflowId)?.name : undefined}
                   canEditPlate={me.can('sets.editPlate')}
-                  onParcelSaved={(parcelNo) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none', parcelCheck: parcelNo ? 'ok' : 'missing' } : x)) } : d))}
-                  onBarSaved={(barCode) => setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, barCode, barCodeSource: barCode ? 'manual' : 'none' } : x)) } : d))}
-                  onPlateSaved={(plate) =>
-                    setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === r.id ? { ...x, plate, plateDisplay: plate || x.plateDisplay, plateSource: plate ? 'manual' : 'none', plateConfidence: null } : x)) } : d))
-                  }
+                  onParcelSaved={(parcelNo) => patchRow(r.id, { parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none', parcelCheck: parcelNo ? 'ok' : 'missing' })}
+                  onBarSaved={(barCode) => patchRow(r.id, { barCode, barCodeSource: barCode ? 'manual' : 'none' })}
+                  onPlateSaved={(plate) => patchRow(r.id, { plate, plateDisplay: plate || r.plateDisplay, plateSource: plate ? 'manual' : 'none', plateConfidence: null })}
                 />
               ))}
               {!loading && rows.length === 0 && (
@@ -469,7 +481,14 @@ export function History() {
         </nav>
       </section>
 
-      {viewing && <SetViewer id={viewing} onClose={() => setViewing(null)} onChanged={() => void load('first')} />}
+      {viewing && (
+        <SetViewer
+          id={viewing}
+          onClose={() => setViewing(null)}
+          parcelOnly={parcelOnlyIds.has(rows.find((r) => r.id === viewing)?.workflowId ?? 'default')}
+          onRowChanged={(patch) => patchRow(viewing, patch)}
+        />
+      )}
       {details && <SetDetails id={details} onClose={() => setDetails(null)} onChanged={() => void load('first')} />}
     </div>
   );
@@ -756,47 +775,95 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
   );
 }
 
-/** Shows the entire set together (recent sets only). */
-function SetViewer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged?: () => void }) {
+/** Shows the entire set together (recent sets only). Edits here update the list row at once. */
+function SetViewer({
+  id,
+  onClose,
+  onRowChanged,
+  parcelOnly,
+}: {
+  id: string;
+  onClose: () => void;
+  onRowChanged?: (patch: Partial<SetRow>) => void;
+  parcelOnly?: boolean;
+}) {
   const { d, error, reload } = useSetDetails(id);
   const me = useMe();
+  const canHide = me.can('sets.hide');
+  const [showHidden, setShowHidden] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const canEdit = d && me.can('sets.editPlate') && d.set.status !== 'open';
+  const photos: { step: any; img: any }[] = d
+    ? d.steps.map((s: any) => ({ step: s, img: s.images.find((i: any) => i.active) ?? null }))
+    : [];
+  const hiddenCount = photos.filter((p) => p.img?.hidden).length;
+  const savable = photos.filter((p) => p.img?.displayUrl && !p.img.hidden);
+
+  async function save(list: { step: any; img: any }[]) {
+    if (!d || list.length === 0) return;
+    setBusy('save');
+    setMsg(null);
+    try {
+      const res = await savePhotos(
+        list.map((p) => ({ url: p.img.displayUrl, name: photoFileName(d.set, p.step.index) })),
+        (done, total) => total > 1 && setMsg({ ok: true, text: `กำลังเตรียมรูป ${done}/${total}…` }),
+      );
+      setMsg(res === 'cancelled' ? null : { ok: true, text: `บันทึกแล้ว ${list.length} รูป · ${photoBaseName(d.set)}_…jpg` });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function toggleHidden(img: any, label: string) {
+    const hide = !img.hidden;
+    if (hide && !confirm(`ซ่อนรูป “${label}”? รูปจะไม่แสดงในหน้านี้ ไม่ถูกบันทึก/ส่งออก ไฟล์ใน Drive ยังอยู่ครบ กดเลิกซ่อนได้ภายหลัง`)) return;
+    setBusy(img.id);
+    setMsg(null);
+    try {
+      await api('POST', `/api/admin/images/${img.id}/${hide ? 'hide' : 'unhide'}`);
+      reload();
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const saved = (patch: Partial<SetRow>) => {
+    reload();
+    onRowChanged?.(patch);
+  };
+
   return (
-    <Modal title={d ? `${d.set.publicId} · ${d.set.plateDisplay}` : 'ชุดรูป'} onClose={onClose} wide>
+    <Modal title={d ? `${d.set.publicId} · ${parcelOnly ? d.set.parcelNo ?? 'ไม่มีเลขพัสดุ' : d.set.plateDisplay}` : 'ชุดรูป'} onClose={onClose} wide>
       {error && <p className="banner banner-bad">{error}</p>}
-      {d && me.can('sets.editPlate') && d.set.status !== 'open' && (
+      {d && canEdit && (
         <div className="viewer-plate">
-          <span className="small muted">ทะเบียน</span>
-          <PlateEdit
-            setId={id}
-            plate={d.set.plate}
-            placeholder={d.set.plateDisplay}
-            startEditing={!d.set.plate}
-            onSaved={() => {
-              reload();
-              onChanged?.();
-            }}
-          />
-          <span className="small muted">เลขบาร์</span>
-          <PlateEdit
-            kind="bar"
-            setId={id}
-            plate={d.set.barCode ?? null}
-            placeholder="ยังไม่มี"
-            onSaved={() => {
-              reload();
-              onChanged?.();
-            }}
-          />
+          {!parcelOnly && (
+            <>
+              <span className="small muted">ทะเบียน</span>
+              <PlateEdit
+                setId={id}
+                plate={d.set.plate}
+                placeholder={d.set.plateDisplay}
+                startEditing={!d.set.plate}
+                onSaved={(plate) => saved({ plate, plateDisplay: plate || d.set.plateDisplay, plateSource: plate ? 'manual' : 'none', plateConfidence: null })}
+              />
+              <span className="small muted">เลขบาร์</span>
+              <PlateEdit kind="bar" setId={id} plate={d.set.barCode ?? null} placeholder="ยังไม่มี" onSaved={(barCode) => saved({ barCode, barCodeSource: barCode ? 'manual' : 'none' })} />
+            </>
+          )}
           <span className="small muted">เลขพัสดุ</span>
           <PlateEdit
             kind="parcel"
             setId={id}
             plate={d.set.parcelNo ?? null}
             placeholder="ยังไม่มี"
-            onSaved={() => {
-              reload();
-              onChanged?.();
-            }}
+            startEditing={!!parcelOnly && !d.set.parcelNo}
+            onSaved={(parcelNo) => saved({ parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none', parcelCheck: parcelNo ? 'ok' : 'missing' })}
           />
           <ParcelCheckPill check={d.set.parcelCheck} reads={d.set.parcelReads} />
           {d.set.parcelReads && <span className="small muted">{parcelReadsText(d.set.parcelReads)}</span>}
@@ -809,24 +876,69 @@ function SetViewer({ id, onClose, onChanged }: { id: string; onClose: () => void
         </div>
       )}
       {d?.imagesAvailable && (
-        <div className="set-grid">
-          {d.steps.map((s: any) => {
-            const img = s.images.find((i: any) => i.active);
-            return (
-              <figure key={s.id} className="set-photo">
-                {img?.displayUrl ? (
-                  <SetPhoto img={img} alt={`${s.label} — ${d.set.publicId}`} />
-                ) : (
-                  <div className="set-photo-missing">{s.required ? 'ไม่มีรูป' : 'ข้ามขั้นตอน'}</div>
-                )}
-                <figcaption>
-                  <strong>{String(s.index + 1).padStart(2, '0')} {s.label}</strong>
-                  {img && <span className="small muted">{img.source === 'camera' ? 'กล้อง' : 'อัปโหลดไฟล์'} · เซิร์ฟเวอร์รับ {formatBangkok(img.serverReceivedAt)}</span>}
-                </figcaption>
-              </figure>
-            );
-          })}
-        </div>
+        <>
+          <div className="viewer-tools">
+            <button className="btn btn-primary btn-sm" disabled={!!busy || savable.length === 0} onClick={() => void save(savable)} title="บันทึกรูปทุกรูปของชุดนี้เป็นไฟล์ JPG แยกกัน (ไม่ใช่ ZIP)">
+              💾 บันทึกทั้งหมด ({savable.length} รูป)
+            </button>
+            <span className="small muted">ชื่อไฟล์: {photoBaseName(d.set)}_1.jpg, _2.jpg …</span>
+            {canHide && hiddenCount > 0 && (
+              <label className="checkbox small">
+                <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> แสดงรูปที่ซ่อน ({hiddenCount})
+              </label>
+            )}
+          </div>
+          {msg && <p className={`banner ${msg.ok ? 'banner-ok' : 'banner-bad'}`} role="status">{msg.text}</p>}
+          <div className="set-grid">
+            {photos.map(({ step: s, img }) => {
+              const label = `${String(s.index + 1).padStart(2, '0')} ${s.label}`;
+              if (img?.hidden && !(canHide && showHidden)) {
+                return (
+                  <figure key={s.id} className="set-photo">
+                    <div className="set-photo-missing">🙈 รูปนี้ถูกซ่อน</div>
+                    <figcaption>
+                      <strong>{label}</strong>
+                      {canHide && (
+                        <span className="photo-actions">
+                          <button className="btn btn-sm" disabled={!!busy} onClick={() => void toggleHidden(img, label)}>เลิกซ่อน</button>
+                        </span>
+                      )}
+                    </figcaption>
+                  </figure>
+                );
+              }
+              return (
+                <figure key={s.id} className={`set-photo ${img?.hidden ? 'is-hidden' : ''}`}>
+                  {img?.displayUrl ? (
+                    <SetPhoto img={img} alt={`${s.label} — ${d.set.publicId}`} />
+                  ) : (
+                    <div className="set-photo-missing">{s.required ? 'ไม่มีรูป' : 'ข้ามขั้นตอน'}</div>
+                  )}
+                  <figcaption>
+                    <strong>
+                      {label} {img?.hidden && <span className="pill pill-warn tiny">ซ่อนอยู่</span>}
+                    </strong>
+                    {img && <span className="small muted">{img.source === 'camera' ? 'กล้อง' : 'อัปโหลดไฟล์'} · เซิร์ฟเวอร์รับ {formatBangkok(img.serverReceivedAt)}</span>}
+                    {img?.displayUrl && (
+                      <span className="photo-actions">
+                        {!img.hidden && (
+                          <button className="btn btn-sm" disabled={!!busy} onClick={() => void save([{ step: s, img }])} title={`บันทึกเป็น ${photoFileName(d.set, s.index)}`}>
+                            💾 บันทึก
+                          </button>
+                        )}
+                        {canHide && (
+                          <button className="btn btn-sm" disabled={!!busy} onClick={() => void toggleHidden(img, label)}>
+                            {img.hidden ? 'เลิกซ่อน' : '🙈 ซ่อน'}
+                          </button>
+                        )}
+                      </span>
+                    )}
+                  </figcaption>
+                </figure>
+              );
+            })}
+          </div>
+        </>
       )}
     </Modal>
   );
@@ -1045,7 +1157,7 @@ function SetDetails({ id, onClose, onChanged }: { id: string; onClose: () => voi
                               {String(s.index + 1).padStart(2, '0')} {s.label}
                             </td>
                             <td>v{i.version}</td>
-                            <td>{i.active ? (i.uploadedAt ? 'ใช้งาน' : 'กำลังอัปโหลด') : 'ถูกแทนที่'}</td>
+                            <td>{i.active ? (i.uploadedAt ? 'ใช้งาน' : 'กำลังอัปโหลด') : 'ถูกแทนที่'}{i.hidden && <span className="pill pill-warn tiny">ซ่อนอยู่</span>}</td>
                             <td>{i.source === 'camera' ? 'กล้อง' : 'อัปโหลดไฟล์'}</td>
                             <td>{i.source === 'camera' ? formatBangkok(i.captureTimeDevice) : <span className="muted">ไม่มีข้อมูล</span>}</td>
                             <td>{formatBangkok(i.serverReceivedAt)}</td>

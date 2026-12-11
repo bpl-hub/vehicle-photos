@@ -57,7 +57,9 @@ export async function setDetails(env: Env, user: AuthUser, id: string, settings:
       images: imgs.map((i) => {
         const kinds = cached.get(i.id) ?? new Set<string>();
         // Recent sets: images come from cache or fall back to Drive. Cache mode: only cached copies.
-        const canShow = !r.drive_trashed_at && i.active && i.uploaded_at && (recent || kinds.has('display') || kinds.has('thumb'));
+        // A hidden photo is shown only to people who may hide/unhide it.
+        const canShow =
+          !r.drive_trashed_at && i.active && i.uploaded_at && (!i.hidden_at || can(user.role, 'sets.hide')) && (recent || kinds.has('display') || kinds.has('thumb'));
         return {
           id: i.id,
           version: i.version,
@@ -71,6 +73,8 @@ export async function setDetails(env: Env, user: AuthUser, id: string, settings:
           exifTimeUnverified: i.exif_time,
           uploadedAt: i.uploaded_at,
           supersededAt: i.superseded_at,
+          /** Hidden by an admin ("ซ่อนรูป"): left out of the viewer for others, saves and exports. */
+          hidden: !!i.hidden_at,
           originalBytes: i.original_bytes,
           displayBytes: i.display_bytes,
           thumbUrl: canShow ? `/api/admin/images/${i.id}/thumb` : null,
@@ -126,6 +130,23 @@ export async function changeVisibility(env: Env, user: AuthUser, id: string, act
   }[action];
   await env.DB.prepare(sql).bind(now, user.id, id).run();
   await audit(env, user, `set.${action}`, { type: 'set', id }, { publicId: r.public_id, driveFolderId: r.drive_folder_id }, ip, now);
+}
+
+/**
+ * Hide / unhide ONE photo of a set. App view only: Drive is never touched, nothing is deleted.
+ * Two rows read (image + set), one written, plus the audit row.
+ */
+export async function changeImageVisibility(env: Env, user: AuthUser, imageId: string, hide: boolean, ip: string, now = Date.now()) {
+  if (!can(user.role, 'sets.hide')) throw forbidden();
+  const img = await env.DB.prepare(`SELECT id, round_id, step_id, version, hidden_at FROM images WHERE id = ?`).bind(imageId).first<any>();
+  if (!img) throw notFound('Image not found.');
+  const r = await loadVisibleSet(env, user, img.round_id);
+  if (!!img.hidden_at === hide) return { hidden: hide };
+  await env.DB.prepare(`UPDATE images SET hidden_at = ?, hidden_by = ? WHERE id = ?`)
+    .bind(hide ? now : null, hide ? user.id : null, imageId)
+    .run();
+  await audit(env, user, hide ? 'image.hide' : 'image.unhide', { type: 'image', id: imageId }, { publicId: r.public_id, stepId: img.step_id, version: img.version }, ip, now);
+  return { hidden: hide };
 }
 
 export async function updatePlate(env: Env, user: AuthUser, id: string, text: string, ip: string, now = Date.now()) {

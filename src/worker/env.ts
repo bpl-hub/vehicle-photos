@@ -26,6 +26,12 @@ export interface Env {
   SETUP_TOKEN?: string;
   GOOGLE_VISION_API_KEY?: string;
   AIFORTHAI_API_KEY?: string;
+  /** Optional: Cloudflare API key with only "Account Analytics: Read", for the D1 quota alerts. */
+  CF_ANALYTICS_KEY?: string;
+  /** Cloudflare account id (set by the Deploy workflow), for the D1 quota alerts. */
+  CF_ACCOUNT_ID?: string;
+  /** Optional: Telegram bot key (from @BotFather) to send alerts to a chat. Never sent to browsers. */
+  TELEGRAM_BOT_KEY?: string;
   /** PBKDF2 iterations for new password hashes (Workers cap: 100000). */
   PASSWORD_ITERATIONS?: string;
 }

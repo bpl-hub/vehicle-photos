@@ -11,6 +11,8 @@ export interface Me {
   /** What this member may export today (null = no export right). */
   export: ExportStatus | null;
   today: string;
+  /** Quota / Drive / OCR warnings (admins with storage.view). */
+  alerts?: import('./Alerts').ActiveAlert[];
   /** UI hint only. Every action is authorised again on the server. */
   can: (perm: string) => boolean;
 }
