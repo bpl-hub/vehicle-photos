@@ -134,6 +134,52 @@ export function History() {
     return () => clearTimeout(t);
   }, [load]);
 
+  /** Last set hidden from the list, for "เลิกทำ". */
+  const [hiddenNote, setHiddenNote] = useState<{ row: SetRow; index: number } | null>(null);
+  /**
+   * "✓ ซ่อน" in the row (= checked): one request, no reload. In the normal view the row leaves the
+   * list at once; "เลิกทำ" puts it back. In the "ซ่อนอยู่" / "ทั้งหมด" views the row just changes.
+   */
+  async function hideSet(r: SetRow, hide: boolean) {
+    setError('');
+    try {
+      await api('POST', `/api/admin/sets/${r.id}/${hide ? 'hide' : 'unhide'}`);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    const leaves = (hide && visibility === 'normal') || (!hide && visibility === 'hidden');
+    if (!leaves) return patchRow(r.id, { hidden: hide });
+    setData((d) => {
+      if (!d) return d;
+      const index = d.rows.findIndex((x) => x.id === r.id);
+      if (hide) setHiddenNote({ row: { ...r, hidden: true }, index });
+      return { ...d, rows: d.rows.filter((x) => x.id !== r.id), total: Math.max(0, d.total - 1) };
+    });
+    setSelected((s) => {
+      const n = new Set(s);
+      n.delete(r.id);
+      return n;
+    });
+  }
+  async function undoHide() {
+    const note = hiddenNote;
+    if (!note) return;
+    setHiddenNote(null);
+    try {
+      await api('POST', `/api/admin/sets/${note.row.id}/unhide`);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    setData((d) => {
+      if (!d || d.rows.some((x) => x.id === note.row.id)) return d;
+      const rows = [...d.rows];
+      rows.splice(Math.max(0, Math.min(note.index, rows.length)), 0, { ...note.row, hidden: false });
+      return { ...d, rows, total: d.total + 1 };
+    });
+  }
+
   /** "อัปเดต": the same page again with the same filters (one request, no full-page reload). */
   const refresh = () => {
     const c = lastCall.current;
@@ -431,6 +477,14 @@ export function History() {
         )}
         {exportNote && <p className={`banner ${exportNote.ok ? 'banner-ok' : 'banner-warn'}`} role="status">{exportNote.text}</p>}
         {error && <p className="banner banner-bad">{error}</p>}
+        {hiddenNote && (
+          <p className="banner banner-ok small hidden-note" role="status">
+            ✓ ซ่อน {hiddenNote.row.publicId}
+            {hiddenNote.row.parcelNo ? ` · ${hiddenNote.row.parcelNo}` : ''} แล้ว (ตรวจแล้ว)
+            <button className="btn btn-sm" onClick={() => void undoHide()}>เลิกทำ</button>
+            <button className="btn btn-sm btn-icon" aria-label="ปิด" onClick={() => setHiddenNote(null)}>✕</button>
+          </p>
+        )}
         <div className="table-scroll">
           <table className="table">
             <thead>
@@ -474,6 +528,7 @@ export function History() {
                   onView={() => setViewing(r.id)}
                   onDetails={() => setDetails(r.id)}
                   onDelete={me.can('sets.remove') ? () => setDeleting([r.id]) : undefined}
+                  onHide={me.can('sets.hide') ? () => void hideSet(r, !r.hidden) : undefined}
                   parcelOnly={parcelOnlyIds.has(r.workflowId ?? 'default')}
                   profileName={profiles.length > 1 ? profiles.find((p) => p.id === r.workflowId)?.name : undefined}
                   canEditPlate={me.can('sets.editPlate')}
@@ -644,6 +699,7 @@ function Row({
   onView,
   onDetails,
   onDelete,
+  onHide,
   profileName,
   canEditPlate,
   onPlateSaved,
@@ -659,6 +715,8 @@ function Row({
   onView: () => void;
   onDetails: () => void;
   onDelete?: () => void;
+  /** "ซ่อน" = checked: hide the whole set from the normal list (or show it again). */
+  onHide?: () => void;
   profileName?: string;
   canEditPlate?: boolean;
   onPlateSaved?: (plate: string | null) => void;
@@ -751,6 +809,15 @@ function Row({
             </a>
           ) : (
             <button className="btn btn-sm" disabled>เปิดชุดใน Drive</button>
+          )}
+          {onHide && (
+            <button
+              className="btn btn-sm"
+              onClick={onHide}
+              title={r.hidden ? 'เอาชุดนี้กลับมาแสดงในประวัติปกติ' : 'ตรวจเสร็จแล้ว: ซ่อนชุดนี้จากรายการ (ไฟล์ใน Drive ไม่ถูกแตะต้อง ดูได้ที่ "การแสดงผล: ซ่อนอยู่")'}
+            >
+              {r.hidden ? 'เลิกซ่อน' : '✓ ซ่อน'}
+            </button>
           )}
           {onDelete && (
             <button className="btn btn-sm btn-danger btn-icon" onClick={onDelete} title={`ลบ ${r.publicId}`} aria-label={`ลบ ${r.publicId}`}>
@@ -1008,9 +1075,10 @@ function SetViewer({
                             💾 บันทึก
                           </button>
                         )}
-                        {canHide && (
+                        {/* Hiding is done per set from the list ("ซ่อน" = checked); here only undo an older photo hide. */}
+                        {canHide && img.hidden && (
                           <button className="btn btn-sm" disabled={!!busy} onClick={() => void toggleHidden(img, label)}>
-                            {img.hidden ? 'เลิกซ่อน' : '🙈 ซ่อน'}
+                            เลิกซ่อน
                           </button>
                         )}
                       </span>
