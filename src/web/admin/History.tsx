@@ -735,7 +735,8 @@ function Row({
       <td className="nowrap">
         <span className={`pill ${complete ? 'pill-ok' : 'pill-warn'}`}>
           {r.activeCount} / {r.requiredCount}
-        </span>
+        </span>{' '}
+        <SaveSetButton r={r} />
       </td>
       <td>{storageLabel(r)}</td>
       <td>
@@ -759,6 +760,43 @@ function Row({
         </div>
       </td>
     </tr>
+  );
+}
+
+/**
+ * 💾 in the list row: save every photo of the set (not hidden) without opening it. One request
+ * for the set's photo list (~12 D1 rows), then the photos themselves (often already cached).
+ */
+function SaveSetButton({ r }: { r: SetRow }) {
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const disabled = !r.imagesAllowed || r.activeCount === 0 || !!busy;
+  async function run() {
+    setBusy('…');
+    setErr('');
+    try {
+      const d = await api<any>('GET', `/api/admin/sets/${r.id}`);
+      const list = d.steps
+        .map((st: any) => ({ step: st, img: st.images.find((i: any) => i.active) ?? null }))
+        .filter((p: any) => p.img?.displayUrl && !p.img.hidden);
+      if (list.length === 0) throw new Error('ไม่มีรูปให้บันทึก');
+      await savePhotos(
+        list.map((p: any) => ({ url: p.img.displayUrl, name: photoFileName(d.set, p.step.index) })),
+        (done, total) => setBusy(`${done}/${total}`),
+      );
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  }
+  const title = !r.imagesAllowed
+    ? 'ชุดเก่า — บันทึกรูปจาก Drive แทน'
+    : err || `บันทึกรูปทั้งชุด (${r.activeCount} รูป ไม่รวมรูปที่ซ่อน) · ชื่อไฟล์ ${photoBaseName(r)}_1.jpg …`;
+  return (
+    <button className={`btn btn-sm btn-icon${err ? ' btn-danger' : ''}`} onClick={() => void run()} disabled={disabled} title={title} aria-label={`บันทึกรูปทั้งชุด ${r.publicId}`}>
+      {busy ? <span className="small">{busy === '…' ? <span className="spinner" /> : busy}</span> : '💾'}
+    </button>
   );
 }
 
