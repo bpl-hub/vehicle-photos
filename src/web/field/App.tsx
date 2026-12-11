@@ -5,6 +5,7 @@ import type { FieldBootstrap } from '../../shared/types';
 import { stepGuide } from '../../shared/types';
 import { CaptureEngine } from './engine';
 import { CaptureView } from './CaptureView';
+import { Scene } from '../shared/Wuhou';
 import { IdbStore, requestPersistentStorage } from './storage';
 import { httpTransport } from './transport';
 import { createImaging, readExifTime } from './imaging';
@@ -94,6 +95,7 @@ function Login({ onDone }: { onDone: () => void }) {
           }
         }}
       >
+        <Scene className="fa-auth-scene" />
         <h1>{t('app_name')}</h1>
         <p className="muted">{t('login_title')}</p>
         <label className="field">

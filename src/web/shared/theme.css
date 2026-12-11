@@ -1,27 +1,53 @@
-/* "Soft Floating" design system shared by the field app and the dashboard. */
+/* Theme "Wuhou Shrine" (idea G): vermilion, gold and paper cream, shared by the field app and the dashboard.
+   Status colours (--ok / --danger / --warn) are kept apart from the vermilion accent: never use --accent* for "success". */
+@font-face { font-family: 'VP Sans'; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url('./fonts/noto-sans-thai-thai.woff2') format('woff2'); unicode-range: U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC; }
+@font-face { font-family: 'VP Sans'; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url('./fonts/noto-sans-thai-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'VP Serif'; font-style: normal; font-weight: 600 700; font-display: swap;
+  src: url('./fonts/noto-serif-thai-600-thai.woff2') format('woff2'); unicode-range: U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC; }
+@font-face { font-family: 'VP Serif'; font-style: normal; font-weight: 600 700; font-display: swap;
+  src: url('./fonts/noto-serif-thai-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* Only the four characters of the seal/tag (蓉 武 侯 祠). */
+@font-face { font-family: 'VP Seal'; font-style: normal; font-weight: 700; font-display: block;
+  src: url('./fonts/noto-serif-sc-700-seal.woff2') format('woff2'); unicode-range: U+4FAF, U+6B66, U+7960, U+84C9; }
+
 :root {
-  --bg: #f3f4f2;
-  --surface: #ffffff;
-  --surface-2: #f8f9f7;
-  --text: #23272b;
-  --text-2: #4a5056;
-  --muted: #6b7178;
-  --border: #e3e6e2;
-  --accent: #4d7a60;
-  --accent-strong: #3e6650;
-  --accent-soft: #e6efe9;
-  --danger: #a94438;
-  --danger-soft: #f8e8e5;
+  --bg: #f4ebdd;
+  --surface: #fffbf3;
+  --surface-2: #f9f1e4;
+  --text: #2b1a14;
+  --text-2: #5a3d33;
+  --muted: #6b4f44;
+  --border: #e3d3bc;
+  --accent: #9e1b1b;
+  --accent-strong: #7a1414;
+  --accent-soft: #f3dccb;
+  --accent-ink: #fff4dc;
+  --accent-soft-ink: #6e1212;
+  --gold: #c9a24b;
+  --gold-light: #e0be6a;
+  --ok: #1e5a2b;
+  --ok-soft: #ddefd9;
+  --ok-border: #b9d9b3;
+  --danger: #b23a0b;
+  --danger-soft: #fce6d8;
   --warn: #8a6418;
-  --warn-soft: #fbf1dc;
+  --warn-soft: #fbefd6;
   --info-soft: #e8eef5;
   --radius: 16px;
   --radius-sm: 12px;
-  --shadow-card: 0 1px 2px rgba(25, 35, 30, 0.04), 0 8px 24px -12px rgba(25, 35, 30, 0.16);
-  --shadow-float: 0 2px 4px rgba(25, 35, 30, 0.05), 0 18px 40px -18px rgba(25, 35, 30, 0.28);
-  --focus: 0 0 0 3px rgba(77, 122, 96, 0.4);
-  --font: system-ui, -apple-system, 'Segoe UI', 'Noto Sans Thai', 'Leelawadee UI', 'Thonburi', Roboto, sans-serif;
+  --shadow-card: 0 1px 2px rgba(60, 25, 15, 0.05), 0 8px 24px -12px rgba(60, 25, 15, 0.2);
+  --shadow-float: 0 2px 4px rgba(60, 25, 15, 0.06), 0 18px 40px -18px rgba(60, 25, 15, 0.34);
+  --focus: 0 0 0 3px rgba(158, 27, 27, 0.35);
+  --font: 'VP Sans', 'Noto Sans Thai', system-ui, -apple-system, 'Segoe UI', 'Leelawadee UI', 'Thonburi', Roboto, sans-serif;
+  --serif: 'VP Serif', 'Noto Serif Thai', 'VP Sans', serif;
+  --seal-font: 'VP Seal', 'Noto Serif SC', 'Songti SC', serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  /* 回纹 key-fret border, gold */
+  --fret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='8'%3E%3Cpath d='M0.5 7.5H15.5V0.5H3.5V4.5H11.5V3' fill='none' stroke='%23C9A24B' stroke-width='1'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 
@@ -36,10 +62,10 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
-h1, h2, h3 { line-height: 1.25; margin: 0; color: var(--text); }
-h1 { font-size: 22px; font-weight: 650; }
-h2 { font-size: 18px; font-weight: 650; }
-h3 { font-size: 15px; font-weight: 650; }
+h1, h2, h3 { line-height: 1.3; margin: 0; color: var(--text); font-family: var(--serif); }
+h1 { font-size: 22px; font-weight: 600; }
+h2 { font-size: 18px; font-weight: 600; }
+h3 { font-size: 15px; font-weight: 600; }
 a { color: var(--accent-strong); }
 code, .mono { font-family: var(--mono); font-size: 0.92em; }
 .muted { color: var(--muted); }
@@ -50,14 +76,14 @@ code, .mono { font-family: var(--mono); font-size: 0.92em; }
   background: var(--surface);
   border-radius: var(--radius);
   box-shadow: var(--shadow-card);
-  border: 1px solid rgba(0, 0, 0, 0.02);
+  border: 1px solid var(--border);
 }
 
 /* ---------- Raised buttons ---------- */
 .btn {
-  --btn-bg: linear-gradient(180deg, #ffffff 0%, #f0f2ee 100%);
+  --btn-bg: linear-gradient(180deg, #fffdf8 0%, #f6ecdd 100%);
   --btn-color: var(--text);
-  --btn-border: #d8dcd6;
+  --btn-border: #dcc9ad;
   --btn-highlight: rgba(255, 255, 255, 0.95);
   display: inline-flex;
   align-items: center;
@@ -74,8 +100,8 @@ code, .mono { font-family: var(--mono); font-size: 0.92em; }
   border-radius: var(--radius-sm);
   box-shadow:
     inset 0 1px 0 var(--btn-highlight),
-    0 1px 1px rgba(20, 30, 25, 0.06),
-    0 4px 10px -4px rgba(20, 30, 25, 0.22);
+    0 1px 1px rgba(60, 25, 15, 0.06),
+    0 4px 10px -4px rgba(60, 25, 15, 0.24);
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
@@ -86,32 +112,32 @@ code, .mono { font-family: var(--mono); font-size: 0.92em; }
   transform: translateY(-1px);
   box-shadow:
     inset 0 1px 0 var(--btn-highlight),
-    0 2px 2px rgba(20, 30, 25, 0.06),
-    0 8px 16px -6px rgba(20, 30, 25, 0.26);
+    0 2px 2px rgba(60, 25, 15, 0.06),
+    0 8px 16px -6px rgba(60, 25, 15, 0.28);
 }
 .btn:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: inset 0 2px 5px rgba(20, 30, 25, 0.16), 0 0 0 rgba(0, 0, 0, 0);
+  box-shadow: inset 0 2px 5px rgba(60, 25, 15, 0.18), 0 0 0 rgba(0, 0, 0, 0);
   filter: brightness(0.98);
 }
 .btn:focus-visible { outline: none; box-shadow: var(--focus), inset 0 1px 0 var(--btn-highlight); }
 .btn:disabled {
-  --btn-bg: #e7e9e6;
-  --btn-color: #9aa09c;
-  --btn-border: #dde0dc;
+  --btn-bg: #ece3d6;
+  --btn-color: #9c8a80;
+  --btn-border: #e0d3c1;
   box-shadow: none;
   cursor: not-allowed;
 }
 .btn-primary {
-  --btn-bg: linear-gradient(180deg, #5f8d72 0%, #4a775d 100%);
-  --btn-color: #fff;
-  --btn-border: #426c55;
-  --btn-highlight: rgba(255, 255, 255, 0.28);
+  --btn-bg: linear-gradient(180deg, #a82222 0%, #8e1818 100%);
+  --btn-color: var(--accent-ink);
+  --btn-border: var(--accent-strong);
+  --btn-highlight: rgba(255, 233, 184, 0.3);
 }
 .btn-danger {
-  --btn-bg: linear-gradient(180deg, #ffffff 0%, #f8eeec 100%);
+  --btn-bg: linear-gradient(180deg, #fffdf8 0%, #fbe9dd 100%);
   --btn-color: var(--danger);
-  --btn-border: #e7cfca;
+  --btn-border: #ecc3a9;
 }
 .btn-urgent {
   --btn-bg: linear-gradient(180deg, #ffffff 0%, #fff6e6 100%);
@@ -135,7 +161,7 @@ code, .mono { font-family: var(--mono); font-size: 0.92em; }
   border-radius: 10px;
   padding: 8px 12px;
   min-height: 38px;
-  box-shadow: inset 0 1px 2px rgba(20, 30, 25, 0.05);
+  box-shadow: inset 0 1px 2px rgba(60, 25, 15, 0.05);
 }
 .input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 .checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -148,16 +174,16 @@ code, .mono { font-family: var(--mono); font-size: 0.92em; }
   background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border);
   white-space: nowrap;
 }
-.pill-ok { background: var(--accent-soft); color: var(--accent-strong); border-color: #cfe0d5; }
+.pill-ok { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-border); }
 .pill-warn { background: var(--warn-soft); color: var(--warn); border-color: #efdcb2; }
-.pill-bad { background: var(--danger-soft); color: var(--danger); border-color: #ecc9c3; }
+.pill-bad { background: var(--danger-soft); color: var(--danger); border-color: #f0c4a6; }
 .pill-info { background: var(--info-soft); color: #3d5875; border-color: #d3deea; }
 
 .banner { padding: 10px 14px; border-radius: 12px; font-size: 14px; }
 .banner-demo { background: #fff3cd; color: #6d5310; border: 1px solid #f1dc9a; font-weight: 600; }
 .banner-warn { background: var(--warn-soft); color: var(--warn); }
 .banner-bad { background: var(--danger-soft); color: var(--danger); }
-.banner-ok { background: var(--accent-soft); color: var(--accent-strong); }
+.banner-ok { background: var(--ok-soft); color: var(--ok); }
 .banner-info { background: var(--info-soft); color: var(--text); }
 
 .spinner {
@@ -171,3 +197,16 @@ code, .mono { font-family: var(--mono); font-size: 0.92em; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
   .btn:hover:not(:disabled), .btn:active:not(:disabled) { transform: none; }
 }
+
+/* ---------- Wuhou ornaments: seal 蓉, gold key-fret band, scene banner ---------- */
+.seal {
+  display: inline-grid; place-items: center; flex: none;
+  width: 34px; height: 34px; border-radius: 6px;
+  background: #b3261e; color: #fff;
+  font-family: var(--seal-font); font-weight: 700; font-size: 20px; line-height: 1;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+.fret { display: block; height: 8px; background: var(--fret) repeat-x left center; }
+.zh-tag { font-family: var(--seal-font); font-weight: 700; }
+.scene { display: block; overflow: hidden; position: relative; }
+.scene svg { display: block; width: 100%; height: 100%; }

@@ -11,6 +11,7 @@ import { DriveStorage } from './DriveStorage';
 import { AuditLog } from './AuditLog';
 import { OcrPage } from './OcrPage';
 import { applyNewVersion, checkForNewVersion, onNewVersion } from '../shared/appversion';
+import { Scene, Seal } from '../shared/Wuhou';
 
 const ROLE_TH: Record<string, string> = { super_admin: 'ผู้ดูแลสูงสุด', admin: 'ผู้ดูแล', reviewer: 'ผู้ตรวจสอบ', operator: 'พนักงานภาคสนาม' };
 
@@ -82,8 +83,9 @@ export function App() {
     <MeContext.Provider value={value}>
       <div className="shell">
         <aside className="sidebar">
+          <Scene className="sidebar-scene" align="xMaxYMax" />
           <div className="brand">
-            <span className="brand-mark" aria-hidden>◉</span>
+            <Seal className="brand-mark" />
             <div>
               <div className="brand-name">Vehicle Photos</div>
               <div className="small muted">แดชบอร์ดผู้ดูแล</div>
@@ -220,6 +222,7 @@ function LoginForm({ onDone }: { onDone: () => void }) {
           }
         }}
       >
+        <Scene className="auth-scene" />
         <h1>แดชบอร์ดผู้ดูแล</h1>
         <p className="muted small">Vehicle Photos — เข้าสู่ระบบด้วยบัญชีผู้ดูแลหรือผู้ตรวจสอบ</p>
         <label className="field">

@@ -5,14 +5,33 @@
   flex-direction: column;
   max-width: 560px;
   margin: 0 auto;
-  padding: max(12px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+  --fa-pad-top: max(12px, env(safe-area-inset-top));
+  --fa-pad-x: 14px;
+  padding: var(--fa-pad-top) var(--fa-pad-x) max(14px, env(safe-area-inset-bottom));
   gap: 12px;
 }
-.fa-preview { min-height: 0; padding: 12px; }
+.fa-preview { min-height: 0; --fa-pad-top: 12px; --fa-pad-x: 12px; padding: 12px; }
 .fa-demo { text-align: center; font-size: 12px; padding: 6px 10px; }
-.fa-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.fa-title { font-weight: 700; font-size: 16px; color: var(--text-2); }
+.fa-header {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 calc(-1 * var(--fa-pad-x)); padding: 6px var(--fa-pad-x) 14px;
+  background: var(--accent-strong); color: #ffe9b8;
+}
+/* Gold 回纹 band under the red header bar. */
+.fa-header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: var(--fret) repeat-x left center; }
+/* The red bar runs up under the status bar instead of adding height. */
+.fa > .fa-header:first-child { margin-top: calc(-1 * var(--fa-pad-top)); padding-top: max(6px, env(safe-area-inset-top)); }
+.fa-preview > .fa-header:first-child { padding-top: 6px; }
+.fa-title-wrap { min-width: 0; display: flex; flex-direction: column; }
+.fa-title { font-family: var(--serif); font-weight: 600; font-size: 18px; line-height: 1.3; color: #ffe9b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-tag { font-size: 12px; color: #f3cfa2; letter-spacing: 0.04em; }
 .fa-header-right { display: flex; align-items: center; gap: 8px; }
+.fa-seal { width: 30px; height: 30px; font-size: 18px; }
+/* Scene banner: login, first screen and the DONE page only (never while the camera is up). */
+.fa-scene { height: 120px; flex: none; margin: 0 calc(-1 * var(--fa-pad-x)) -12px; }
+.fa > .fa-scene:first-child { margin-top: calc(-1 * var(--fa-pad-top)); }
+.fa-auth .card { overflow: hidden; }
+.fa-auth-scene { height: 120px; margin: -24px -24px 0; }
 .fa-offline { font-size: 13px; }
 
 .fa-steps {
@@ -48,7 +67,7 @@
 }
 .fa-step-label { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fa-step-icon { font-weight: 700; }
-.fa-step.st-uploaded .fa-step-icon { color: var(--accent); }
+.fa-step.st-uploaded .fa-step-icon { color: var(--ok); }
 .fa-step.st-failed .fa-step-icon { color: var(--danger); }
 
 .fa-main { flex: 1; display: flex; flex-direction: column; }
@@ -79,15 +98,16 @@
 .fa-review-item:focus-visible { outline: none; box-shadow: var(--focus); }
 .fa-review-item img, .fa-thumb-empty {
   width: 56px; height: 56px; border-radius: 10px; object-fit: cover; flex: none;
-  display: grid; place-items: center; background: #eceeea; color: var(--muted); font-weight: 700;
+  display: grid; place-items: center; background: #efe4d3; color: var(--muted); font-weight: 700;
 }
 .fa-review-label { flex: 1; font-weight: 600; }
 
 .fa-done { min-height: 68px; font-size: 22px; margin-top: auto; letter-spacing: 0.04em; }
 .fa-done.is-ready {
-  --btn-bg: linear-gradient(180deg, #4fa069 0%, #3c8655 100%);
+  /* "ready to finish" stays green (status colour), not the vermilion accent */
+  --btn-bg: linear-gradient(180deg, #2f7a43 0%, #1e5a2b 100%);
   --btn-color: #fff;
-  --btn-border: #367a4c;
+  --btn-border: #184a23;
   --btn-highlight: rgba(255, 255, 255, 0.3);
 }
 .fa-done-hint { text-align: center; color: var(--muted); min-height: 1.5em; margin: 0; }
@@ -99,7 +119,7 @@
 .fa-flash {
   position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  background: #2e5a41; color: #fff; padding: 14px 20px; border-radius: 14px;
+  background: var(--ok); color: #fff; padding: 14px 20px; border-radius: 14px;
   box-shadow: var(--shadow-float); font-weight: 650; z-index: 50; max-width: calc(100% - 32px); text-align: center;
   animation: fa-pop 0.25s ease-out;
 }
@@ -115,7 +135,7 @@
   background: var(--surface); border-radius: 14px; box-shadow: var(--shadow-float); padding: 12px; min-width: 220px;
   display: flex; flex-direction: column; gap: 10px;
 }
-.fa-lock { position: fixed; inset: 0; background: rgba(243, 244, 242, 0.97); z-index: 100; display: grid; place-items: center; padding: 20px; }
+.fa-lock { position: fixed; inset: 0; background: rgba(244, 235, 221, 0.97); z-index: 100; display: grid; place-items: center; padding: 20px; }
 .fa-lock .card { padding: 24px; width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 12px; }
 
 .fa-flash-id { font-family: var(--mono); font-size: 13px; opacity: 0.85; margin-top: 2px; }
@@ -132,14 +152,14 @@
 .fa-vf-off { color: var(--warn); background: var(--warn-soft); padding: 14px; min-height: 0; flex: 0; text-align: center; }
 .fa-vf-guide {
   position: absolute; left: 12%; right: 12%; top: 50%; aspect-ratio: 34 / 15; transform: translateY(-50%);
-  border: 3px solid rgba(255, 213, 74, 0.95); border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.28);
+  border: 3px solid rgba(224, 190, 106, 0.95); border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.28);
 }
 .fa-vf-guide span {
   position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); white-space: nowrap;
   color: #fff; font-weight: 650; font-size: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 .fa-vf-torch { position: absolute; top: 10px; right: 10px; }
-.fa-vf-torch.is-on { --btn-bg: linear-gradient(180deg, #ffe082, #ffd54a); }
+.fa-vf-torch.is-on { --btn-bg: linear-gradient(180deg, #f0d48a, #e0be6a); }
 .fa-vf-flash { position: absolute; inset: 0; background: #fff; animation: fa-shutter 0.25s ease-out forwards; pointer-events: none; }
 @keyframes fa-shutter { from { opacity: 0.85; } to { opacity: 0; } }
 .fa-current-photo.is-compact img { width: 56px; height: 56px; }
@@ -175,13 +195,13 @@
   min-width: 40px; height: 36px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, 0.5);
   background: transparent; color: #fff; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer;
 }
-.fa-vf-zoom-btn.is-on { background: #ffd54a; color: #222; border-color: #ffd54a; }
-.fa-vf-zoom-slider { flex: 1; min-width: 60px; accent-color: #ffd54a; height: 32px; }
+.fa-vf-zoom-btn.is-on { background: #e0be6a; color: #222; border-color: #e0be6a; }
+.fa-vf-zoom-slider { flex: 1; min-width: 60px; accent-color: #e0be6a; height: 32px; }
 .fa-vf-zoom-value { min-width: 34px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* Which way up the slip goes: a tag on the frame's top edge. */
 .fa-vf-top {
   position: absolute; left: 50%; top: 0; transform: translate(-50%, -50%); white-space: nowrap;
-  background: #ffd54a; color: #222; font-style: normal; font-weight: 700; font-size: 12px;
+  background: #e0be6a; color: #222; font-style: normal; font-weight: 700; font-size: 12px;
   padding: 2px 10px; border-radius: 10px;
 }
 .fa-vf-guide.is-doc span { top: 20px; }
@@ -195,8 +215,8 @@
   animation: fa-fade 0.18s ease-out;
 }
 .fa-preview .fa-result { position: absolute; }
-.fa-result-busy { background: rgba(243, 244, 242, 0.97); color: var(--text, #1f2a24); }
-.fa-result-ok { background: #2f8a4f; color: #fff; }
+.fa-result-busy { background: rgba(244, 235, 221, 0.97); color: var(--text); }
+.fa-result-ok { background: #2f7a43; color: #fff; }
 .fa-result-bad { background: var(--danger); color: #fff; }
 .fa-result-icon { font-size: 64px; line-height: 1; }
 .fa-result-check, .fa-result-cross {
@@ -208,10 +228,10 @@
 .fa-result-sub { margin: 0; font-size: 18px; opacity: 0.92; }
 .fa-result-sub.small { font-size: 14px; opacity: 0.7; }
 .fa-result-id { margin: 0; font-family: var(--mono); font-size: 22px; font-weight: 650; letter-spacing: 0.02em; }
-.fa-result-btn { margin-top: 18px; min-width: 220px; background: #fff; color: #1f2a24; border-color: transparent; font-weight: 700; }
+.fa-result-btn { margin-top: 18px; min-width: 220px; background: #fff; color: var(--text); border-color: transparent; font-weight: 700; }
 .fa-result-close { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.5); }
 .fa-result-spinner { width: 44px; height: 44px; border-width: 4px; color: var(--accent); }
-.fa-result-bar { width: min(280px, 80%); height: 10px; border-radius: 6px; background: #dfe5e0; overflow: hidden; }
+.fa-result-bar { width: min(280px, 80%); height: 10px; border-radius: 6px; background: var(--border); overflow: hidden; }
 .fa-result-bar > div { height: 100%; background: var(--accent); transition: width 0.3s; }
 .fa-speed { line-height: 1.4; }
 @keyframes fa-fade { from { opacity: 0; } }

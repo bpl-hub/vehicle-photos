@@ -1,4 +1,5 @@
 import type { Slot, SlotStatus } from './engine';
+import { Scene, Seal, ShrineTag } from '../shared/Wuhou';
 
 export interface ViewStep {
   id: string;
@@ -92,9 +93,15 @@ export function CaptureView(p: CaptureViewProps) {
   return (
     <div className={`fa ${p.preview ? 'fa-preview' : ''}`}>
       {p.demo && <div className="banner banner-demo fa-demo">DEMO MODE — Drive {t('demo_emulated')}</div>}
+      {/* Theme G: the full scene only off the capture screen, so the camera never gets smaller. */}
+      {review && <Scene className="fa-scene" />}
       <header className="fa-header">
-        <div className="fa-title">{p.appName}</div>
+        <div className="fa-title-wrap">
+          {review && <ShrineTag className="fa-tag" />}
+          <div className="fa-title">{p.appName}</div>
+        </div>
         <div className="fa-header-right">
+          <Seal className="fa-seal" />
           <span className={`pill ${p.online ? 'pill-ok' : 'pill-warn'}`} aria-live="polite">
             <span aria-hidden>●</span> {p.online ? t('online') : t('offline')}
           </span>
