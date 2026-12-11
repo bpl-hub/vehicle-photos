@@ -35,6 +35,8 @@ export interface CaptureViewProps {
   flash: string | null;
   demo?: boolean;
   preview?: boolean;
+  /** Shown under the header (e.g. "a new version is ready"). */
+  topBanner?: React.ReactNode;
   headerRight?: React.ReactNode;
   onTake(): void;
   onUpload(): void;
@@ -101,6 +103,7 @@ export function CaptureView(p: CaptureViewProps) {
       </header>
 
       {!p.online && <div className="banner banner-warn fa-offline">{t('offline_banner')}</div>}
+      {p.topBanner}
 
       <nav className="fa-steps" aria-label={t('review_title')}>
         {steps.map((s, i) => {

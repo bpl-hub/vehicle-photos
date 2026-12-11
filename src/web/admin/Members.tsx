@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RefreshButton } from '../shared/RefreshButton';
 import { api } from '../shared/api';
 import { formatBangkok } from '../../shared/time';
 import type { Role } from '../../shared/types';
@@ -22,7 +23,16 @@ export function Members() {
   const [cred, setCred] = useState<{ username: string; password: string } | null>(null);
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
 
-  const load = () => api<{ users: any[] }>('GET', '/api/admin/users').then((r) => setUsers(r.users), (e) => setMsg({ ok: false, text: e.message }));
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const load = () =>
+    api<{ users: any[] }>('GET', '/api/admin/users').then(
+      (r) => {
+        setUsers(r.users);
+        setLoadedAt(Date.now());
+      },
+      (e) => setMsg({ ok: false, text: e.message }),
+    );
   useEffect(() => {
     void load();
     api<{ profiles: { id: string; name: string }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
@@ -46,6 +56,15 @@ export function Members() {
       <div className="page-head">
         <h1>สมาชิกและสิทธิ์</h1>
         <span className="muted small">สิทธิ์ถูกตรวจสอบที่เซิร์ฟเวอร์ทุกครั้ง</span>
+        <RefreshButton
+          at={loadedAt}
+          busy={refreshing}
+          title="โหลดรายชื่อและสถานะออนไลน์ใหม่"
+          onRefresh={() => {
+            setRefreshing(true);
+            void load().finally(() => setRefreshing(false));
+          }}
+        />
       </div>
       {msg && (
         <p className={`banner ${msg.ok ? 'banner-ok' : 'banner-bad'}`} role="status">

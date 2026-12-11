@@ -10,6 +10,7 @@ import { httpTransport } from './transport';
 import { createImaging, readExifTime } from './imaging';
 import { useCamera, useWakeLock, Viewfinder, vibrate } from './camera';
 import { usePresence } from '../shared/presence';
+import { applyNewVersion, checkForNewVersion, onNewVersion } from '../shared/appversion';
 import { decodeParcelCodes, decodeSlipBarcode, warmUpParcelReader } from './barcode';
 import { cleanTypedParcelNo, shouldAskParcel } from './parcelcheck';
 import { playDoneSound, unlockSound } from './sound';
@@ -208,6 +209,53 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   useEffect(() => {
     if (s.flash === 'set_saved') void reload();
   }, [s.flash, reload]);
+
+  // ---- "อัปเดต": new app version / fresh settings without closing and reopening the app ----
+  // Reloading the page is safe for photos (the set and its upload queue live in IndexedDB), but
+  // only when nothing is in flight, so it never interrupts an upload or the Done step.
+  const photosInFlight = Object.values(s.slots).some((x) => ['queued', 'uploading', 'failed'].includes(x.status)) || s.finalize.status === 'pending';
+  const [newVersion, setNewVersion] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updateNote, setUpdateNote] = useState('');
+  /** Coming back to the app with no set in progress = the same as reopening it: take the new version at once. */
+  const idleRef = useRef(false);
+  idleRef.current = !s.clientRoundId && !photosInFlight && !locked;
+  useEffect(() => {
+    const off = onNewVersion(setNewVersion);
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') return;
+      void checkForNewVersion('/').then((newer) => {
+        if (newer && idleRef.current) void applyNewVersion();
+      });
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      off();
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+  // After a set is saved: a quiet look for a new version (static page, at most once per 10 min).
+  useEffect(() => {
+    if (s.flash === 'set_saved') void checkForNewVersion('/');
+  }, [s.flash]);
+
+  async function updateApp() {
+    setUpdating(true);
+    setUpdateNote('');
+    try {
+      engine.resume(); // send anything still waiting
+      const newer = await checkForNewVersion('/', { force: true });
+      if (newer) {
+        if (!photosInFlight) return void (await applyNewVersion());
+        setUpdateNote(t('app_update_wait'));
+      } else {
+        await reload(); // settings, steps and texts from the dashboard (one request)
+        setUpdateNote(t('app_updated'));
+      }
+    } finally {
+      setUpdating(false);
+    }
+  }
 
   // Warn before closing the page while photos are still only on this device.
   useEffect(() => {
@@ -422,10 +470,20 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
         }}
         onNextVehicle={() => engine.dismissFlash()}
         onCloseFailure={() => engine.dismissFailure()}
+        topBanner={
+          newVersion ? (
+            <div className="banner banner-info fa-update" role="status">
+              <span>{updateNote || t('app_new_version')}</span>
+              <button className="btn btn-sm btn-primary" disabled={updating} onClick={() => void updateApp()}>
+                ⟳ {t('app_update_now')}
+              </button>
+            </div>
+          ) : undefined
+        }
         headerRight={
           <div className="fa-menu">
             <button className="btn btn-sm btn-icon" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
-              ☰
+              ☰{newVersion && <span className="fa-dot" aria-hidden />}
             </button>
             {menuOpen && (
               <div className="fa-menu-panel">
@@ -451,6 +509,11 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
                   <input type="checkbox" checked={cameraMode === 'app'} onChange={(e) => setMode(e.target.checked ? 'app' : 'native')} />
                   {t('in_app_camera')}
                 </label>
+                <button className="btn" disabled={updating} onClick={() => void updateApp()}>
+                  {updating ? <span className="spinner" /> : '⟳'} {t('app_update')}
+                  {newVersion && <span className="fa-dot" aria-hidden />}
+                </button>
+                {updateNote && <div className="small muted" role="status">{updateNote}</div>}
                 <SpeedStats t={t} />
                 <button className="btn" onClick={() => void signOut()}>{t('sign_out')}</button>
               </div>

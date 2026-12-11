@@ -10,6 +10,7 @@ import { Members } from './Members';
 import { DriveStorage } from './DriveStorage';
 import { AuditLog } from './AuditLog';
 import { OcrPage } from './OcrPage';
+import { applyNewVersion, checkForNewVersion, onNewVersion } from '../shared/appversion';
 
 const ROLE_TH: Record<string, string> = { super_admin: 'ผู้ดูแลสูงสุด', admin: 'ผู้ดูแล', reviewer: 'ผู้ตรวจสอบ', operator: 'พนักงานภาคสนาม' };
 
@@ -52,6 +53,21 @@ export function App() {
   const [alerts, setAlerts] = useState<ActiveAlert[]>([]);
   useEffect(() => setAlerts(me?.alerts ?? []), [me]);
   usePresence(me ? '/api/admin/ping' : null, { stopWhenIdle: true, onResult: (b) => Array.isArray(b?.alerts) && setAlerts(b.alerts) });
+
+  // A dashboard tab left open for days keeps old code: look for a newer one when the tab comes
+  // back to the screen (static page, no Worker request; at most once per 10 min) and on "อัปเดต".
+  const [newVersion, setNewVersion] = useState(false);
+  useEffect(() => {
+    const off = onNewVersion(setNewVersion);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void checkForNewVersion('/admin/');
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      off();
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   const value = useMemo<Me | null>(() => (me ? { ...me, can: (p: string) => me.permissions.includes(p) } : null), [me]);
 
@@ -102,6 +118,14 @@ export function App() {
         <main className="content">
           {value.demo && <div className="banner banner-demo">โหมด DEMO — Google Drive ถูกจำลองในเครื่องและมีบัญชีทดสอบ ห้ามใช้กับข้อมูลจริง</div>}
           <AlertBar alerts={alerts} onChange={setAlerts} />
+          {newVersion && (
+            <div className="banner banner-info new-version" role="status">
+              <span>มีแดชบอร์ดเวอร์ชันใหม่ · โหลดหน้าใหม่เพื่อใช้ (ตัวกรองจะกลับเป็นค่าเริ่มต้น)</span>
+              <button className="btn btn-sm btn-primary" onClick={() => void applyNewVersion()}>
+                ⟳ โหลดเวอร์ชันใหม่
+              </button>
+            </div>
+          )}
           {active?.path === 'history' && <History />}
           {active?.path === 'field' && <FieldConfig />}
           {active?.path === 'workflow' && <WorkflowConfig />}

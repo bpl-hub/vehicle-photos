@@ -85,6 +85,11 @@ export const TRANSLATION_KEYS = [
   'parcel_no_label',
   'parcel_no_placeholder',
   'parcel_no_invalid',
+  'app_update',
+  'app_updated',
+  'app_new_version',
+  'app_update_now',
+  'app_update_wait',
 ] as const;
 
 export type TranslationKey = (typeof TRANSLATION_KEYS)[number];
@@ -171,6 +176,11 @@ export const BUILTIN_TRANSLATIONS: Record<string, Record<TranslationKey, string>
     parcel_no_label: 'Parcel number',
     parcel_no_placeholder: 'e.g. TH01179ERBF',
     parcel_no_invalid: 'Letters and numbers only',
+    app_update: 'Update',
+    app_updated: 'Up to date · settings reloaded',
+    app_new_version: 'A new version of the app is ready',
+    app_update_now: 'Update now',
+    app_update_wait: 'Photos are still sending. Update when they are done.',
   },
   th: {
     app_name: 'ถ่ายรูปรถ',
@@ -253,6 +263,11 @@ export const BUILTIN_TRANSLATIONS: Record<string, Record<TranslationKey, string>
     parcel_no_label: 'เลขพัสดุ',
     parcel_no_placeholder: 'เช่น TH01179ERBF',
     parcel_no_invalid: 'ใช้ได้เฉพาะตัวอักษรอังกฤษและตัวเลข',
+    app_update: 'อัปเดต',
+    app_updated: 'เป็นเวอร์ชันล่าสุดแล้ว · โหลดการตั้งค่าใหม่แล้ว',
+    app_new_version: 'มีแอปเวอร์ชันใหม่',
+    app_update_now: 'อัปเดตเลย',
+    app_update_wait: 'รูปยังส่งไม่เสร็จ รอส่งเสร็จแล้วกดอัปเดตอีกครั้ง',
   },
 };
 

@@ -8,6 +8,7 @@ import { exportSets } from './exports';
 import { EXPORT_FORMAT_LABELS, type ExportFormat, type ExportStatus } from '../../shared/exports';
 import { ocrSourceLabel } from './OcrPage';
 import { photoBaseName, photoFileName, savePhotos } from './savephotos';
+import { RefreshButton } from '../shared/RefreshButton';
 
 type Dir = 'first' | 'next' | 'prev' | 'last';
 
@@ -70,6 +71,11 @@ export function History() {
     return () => document.removeEventListener('click', close);
   }, [exportMenu]);
   const reqId = useRef(0);
+  /** The last page asked for, so "อัปเดต" loads the same page again (same filters, same position). */
+  const lastCall = useRef<{ dir: Dir; cursor?: string | null; prev?: { offset: number; count: number } }>({ dir: 'first' });
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  /** Sets that appeared since the previous load of the same filter (shown after "อัปเดต"). */
+  const [newSince, setNewSince] = useState(0);
   const lastAutoOpen = useRef<string | null>(null);
 
   const timeError =
@@ -80,9 +86,11 @@ export function History() {
         : '';
 
   const load = useCallback(
-    async (dir: Dir, cursor?: string | null, prev?: { offset: number; count: number }) => {
+    async (dir: Dir, cursor?: string | null, prev?: { offset: number; count: number }, opts?: { refresh?: boolean; prevTotal?: number }) => {
       if (timeError) return;
       const id = ++reqId.current;
+      const refreshing = !!opts?.refresh;
+      if (!refreshing) lastCall.current = { dir, cursor, prev };
       setLoading(true);
       setError('');
       const params = new URLSearchParams({ pageSize: String(pageSize), status, visibility, sort, direction: dir });
@@ -101,6 +109,8 @@ export function History() {
         const res = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
         if (id !== reqId.current) return;
         setData(res);
+        setLoadedAt(Date.now());
+        setNewSince(opts?.refresh && opts.prevTotal != null ? Math.max(0, res.total - opts.prevTotal) : 0);
         // A whole parcel number with exactly one set: open its photos right away.
         if (dir === 'first' && res.parcelExact && res.rows.length === 1 && res.rows[0].imagesAllowed && lastAutoOpen.current !== res.parcelExact) {
           lastAutoOpen.current = res.parcelExact;
@@ -123,6 +133,12 @@ export function History() {
     const t = setTimeout(() => void load('first'), 250);
     return () => clearTimeout(t);
   }, [load]);
+
+  /** "อัปเดต": the same page again with the same filters (one request, no full-page reload). */
+  const refresh = () => {
+    const c = lastCall.current;
+    void load(c.dir, c.cursor, c.prev, { refresh: true, prevTotal: data?.total });
+  };
 
   const rows = data?.rows ?? [];
   /** Change one row in place (an edit in the list or in the photo-set view): no reload, page stays. */
@@ -306,9 +322,11 @@ export function History() {
 
       <section className="card table-card">
         <div className="table-toolbar">
+          <RefreshButton onRefresh={refresh} at={loadedAt} busy={loading} title="โหลดรายการหน้านี้ใหม่ (ตัวกรองเดิม หน้าเดิม) เช่น มีชุดที่เพิ่งถ่ายเข้ามา" />
           <span className="small muted" aria-live="polite">
             {loading ? <span className="spinner" /> : total === 0 ? 'ไม่พบรายการ' : `แสดง ${offset + 1}–${offset + rows.length} จาก ${total.toLocaleString()} ชุด`}
           </span>
+          {!loading && newSince > 0 && <span className="pill pill-ok small" role="status">+{newSince.toLocaleString()} ชุดใหม่</span>}
           <span style={{ flex: 1 }} />
           {me.can('sets.export') && exportInfo && exportInfo.formats.length > 0 && (
             <>
@@ -489,7 +507,7 @@ export function History() {
           onRowChanged={(patch) => patchRow(viewing, patch)}
         />
       )}
-      {details && <SetDetails id={details} onClose={() => setDetails(null)} onChanged={() => void load('first')} />}
+      {details && <SetDetails id={details} onClose={() => setDetails(null)} onChanged={() => void load('first')} onRowChanged={(patch) => patchRow(details, patch)} />}
     </div>
   );
 }
@@ -744,17 +762,36 @@ function Row({
   );
 }
 
-function useSetDetails(id: string) {
+/**
+ * One set's details (one request). Every load also hands the fresh list-row data to `onRow`, so
+ * the history row behind the popup shows the same thing without loading the list again.
+ */
+function useSetDetails(id: string, onRow?: (row: SetRow) => void) {
   const [d, setD] = useState<any>(null);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [at, setAt] = useState<number | null>(null);
+  const onRowRef = useRef(onRow);
+  onRowRef.current = onRow;
   const reload = useCallback(() => {
-    api('GET', `/api/admin/sets/${id}`).then(setD, (e) => setError(e.message));
+    setBusy(true);
+    api('GET', `/api/admin/sets/${id}`)
+      .then(
+        (r) => {
+          setD(r);
+          setError('');
+          setAt(Date.now());
+          if (r?.set) onRowRef.current?.(r.set);
+        },
+        (e) => setError(e.message),
+      )
+      .finally(() => setBusy(false));
   }, [id]);
   useEffect(reload, [reload]);
-  return { d, error, reload };
+  return { d, error, reload, busy, at };
 }
 
-function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+function Modal({ title, onClose, children, wide, actions }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; actions?: React.ReactNode }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', k);
@@ -765,6 +802,8 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
       <div className={`modal card ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
+          <span style={{ flex: 1 }} />
+          {actions}
           <button className="btn btn-sm btn-icon" onClick={onClose} aria-label="ปิด" autoFocus>
             ✕
           </button>
@@ -787,7 +826,7 @@ function SetViewer({
   onRowChanged?: (patch: Partial<SetRow>) => void;
   parcelOnly?: boolean;
 }) {
-  const { d, error, reload } = useSetDetails(id);
+  const { d, error, reload, busy: loadingSet, at } = useSetDetails(id, onRowChanged);
   const me = useMe();
   const canHide = me.can('sets.hide');
   const [showHidden, setShowHidden] = useState(false);
@@ -838,7 +877,12 @@ function SetViewer({
   };
 
   return (
-    <Modal title={d ? `${d.set.publicId} · ${parcelOnly ? d.set.parcelNo ?? 'ไม่มีเลขพัสดุ' : d.set.plateDisplay}` : 'ชุดรูป'} onClose={onClose} wide>
+    <Modal
+      title={d ? `${d.set.publicId} · ${parcelOnly ? d.set.parcelNo ?? 'ไม่มีเลขพัสดุ' : d.set.plateDisplay}` : 'ชุดรูป'}
+      onClose={onClose}
+      wide
+      actions={<RefreshButton onRefresh={reload} at={at} busy={loadingSet} title="โหลดชุดรูปนี้ใหม่ เช่น รูปที่เพิ่งส่งเข้ามา หรือผล OCR ล่าสุด" />}
+    >
       {error && <p className="banner banner-bad">{error}</p>}
       {d && canEdit && (
         <div className="viewer-plate">
@@ -960,9 +1004,9 @@ function SetPhoto({ img, alt }: { img: { displayUrl: string; directUrl?: string 
   );
 }
 
-function SetDetails({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+function SetDetails({ id, onClose, onChanged, onRowChanged }: { id: string; onClose: () => void; onChanged: () => void; onRowChanged?: (patch: Partial<SetRow>) => void }) {
   const me = useMe();
-  const { d, error, reload } = useSetDetails(id);
+  const { d, error, reload, busy: loadingSet, at } = useSetDetails(id, onRowChanged);
   const [plate, setPlate] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -983,7 +1027,12 @@ function SetDetails({ id, onClose, onChanged }: { id: string; onClose: () => voi
   }
 
   return (
-    <Modal title={d ? `รายละเอียด · ${d.set.publicId}` : 'รายละเอียด'} onClose={onClose} wide>
+    <Modal
+      title={d ? `รายละเอียด · ${d.set.publicId}` : 'รายละเอียด'}
+      onClose={onClose}
+      wide
+      actions={<RefreshButton onRefresh={reload} at={at} busy={loadingSet} title="โหลดรายละเอียดชุดนี้ใหม่ (สถานะ OCR การจัดเก็บ ประวัติแก้ทะเบียน)" />}
+    >
       {error && <p className="banner banner-bad">{error}</p>}
       {!d && !error && <span className="spinner" />}
       {d && (
