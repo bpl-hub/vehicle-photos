@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { photoBaseName, photoFileName } from '../../src/web/admin/savephotos';
 import { cleanTypedParcelNo, shouldAskParcel } from '../../src/web/field/parcelcheck';
+import { pickParcelCodes, readParcelCodesWith } from '../../src/web/field/barcode';
 
 describe('save photos (บันทึก): file names', () => {
   it('uses <parcel no>_<photo no>.jpg, e.g. TH01179ERBF_1', () => {
@@ -31,5 +32,32 @@ describe('capture-time parcel check (อ่าน QR ไม่ได้)', () =>
   it('cleans a typed number', () => {
     expect(cleanTypedParcelNo(' th01179-erbf ')).toBe('TH01179ERBF');
     expect(cleanTypedParcelNo('ก')).toBeNull();
+  });
+});
+
+describe('phone QR/barcode reader on hard parcel photos', () => {
+  const qr = (text: string) => ({ isValid: true, format: 'QRCode', text });
+  const bar = (text: string) => ({ isValid: true, format: 'Code128', text });
+  it('prefers the code that is a parcel number (return label over an old label)', () => {
+    expect(pickParcelCodes([bar('NR612010545192376'), bar('TH44099DPGJ87C'), qr('https://x.example/a'), qr('TH44099DPGJ87C')])).toEqual({
+      barcode: 'TH44099DPGJ87C',
+      qr: 'TH44099DPGJ87C',
+    });
+    expect(pickParcelCodes([bar('NR612010545192376')])).toEqual({ barcode: 'NR612010545192376', qr: null });
+  });
+  it('retries with a global threshold when the default pass finds no parcel number (PF-003838)', async () => {
+    const calls: (string | undefined)[] = [];
+    const out = await readParcelCodesWith(async (o) => {
+      calls.push(o.binarizer);
+      return o.binarizer === 'GlobalHistogram' ? [qr('TH44099DPGJ87C')] : [];
+    });
+    expect(out).toEqual({ barcode: null, qr: 'TH44099DPGJ87C' });
+    expect(calls).toEqual([undefined, 'GlobalHistogram']);
+  });
+  it('reads only once when the first pass already works; null when nothing at all', async () => {
+    let n = 0;
+    expect(await readParcelCodesWith(async () => (n++, [bar('TH44099DPGJ87C')]))).toEqual({ barcode: 'TH44099DPGJ87C', qr: null });
+    expect(n).toBe(1);
+    expect(await readParcelCodesWith(async () => [])).toBeNull();
   });
 });
