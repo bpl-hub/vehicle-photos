@@ -58,3 +58,24 @@ describe('hide one photo (ซ่อนรูป)', () => {
     expect(filesAfter).toEqual(files);
   });
 });
+
+describe('"✓ ซ่อน" a whole set (= checked)', () => {
+  it('a reviewer hides a set, finds it under "ซ่อนอยู่", and shows it again; audited', async () => {
+    const { client: reviewer } = await loggedIn('admin', 'reviewer');
+    const { client: field } = await loggedIn('field', 'operator');
+    const setId = await captureSet(field);
+    const listed = async (vis: string) =>
+      (await reviewer.json('GET', `/api/admin/sets?visibility=${vis}&status=all&pageSize=100&q=${encodeURIComponent((await reviewer.json('GET', `/api/admin/sets/${setId}`)).body.set?.publicId ?? '')}`)).body.rows?.some((r: any) => r.id === setId);
+
+    expect((await reviewer.json('POST', `/api/admin/sets/${setId}/hide`)).status).toBe(200);
+    expect(await listed('hidden')).toBe(true);
+    const row = await testEnv.DB.prepare(`SELECT hidden_at FROM rounds WHERE id = ?`).bind(setId).first<any>();
+    expect(row.hidden_at).toBeTruthy();
+    expect((await reviewer.json('POST', `/api/admin/sets/${setId}/unhide`)).status).toBe(200);
+    expect(await listed('normal')).toBe(true);
+    const audits = await testEnv.DB.prepare(`SELECT action FROM audit_log WHERE target_id = ? AND action LIKE 'set.%hide' ORDER BY id`).bind(setId).all<any>();
+    expect(audits.results.map((a: any) => a.action)).toEqual(['set.hide', 'set.unhide']);
+    // Still no single-photo hiding and no removing for reviewers.
+    expect((await reviewer.json('POST', `/api/admin/sets/${setId}/remove`)).status).toBe(403);
+  });
+});

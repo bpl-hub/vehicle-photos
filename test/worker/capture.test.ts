@@ -318,9 +318,10 @@ describe('reviewers take photos like field staff', () => {
     expect((await client.json('POST', `/api/field/rounds/${roundId}/finalize`, { idempotencyKey: 'rv' })).status).toBe(200);
   });
 
-  it('a reviewer keeps view-only rights in the dashboard and shows up as a photographer', async () => {
+  it('a reviewer keeps view-only rights in the dashboard (plus "✓ ซ่อน" since 2026-12-11) and shows up as a photographer', async () => {
     const { client, user } = await loggedIn('admin', 'reviewer');
-    expect((await client.json('POST', '/api/admin/sets/x/hide')).status).toBe(403);
+    expect((await client.json('POST', '/api/admin/sets/x/remove')).status).toBe(403);
+    expect((await client.json('PUT', '/api/admin/sets/x/plate', { plate: 'x' })).status).toBe(403);
     expect((await client.json('GET', '/api/admin/users')).status).toBe(403);
     const ops = await client.json('GET', '/api/admin/operators');
     expect(ops.status).toBe(200);

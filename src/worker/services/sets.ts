@@ -119,7 +119,7 @@ export type SetAction = 'hide' | 'unhide' | 'remove' | 'restore';
  * Nothing here talks to Drive: files and folders are never deleted.
  */
 export async function changeVisibility(env: Env, user: AuthUser, id: string, action: SetAction, ip: string, now = Date.now()) {
-  const perm = action === 'hide' || action === 'unhide' ? 'sets.hide' : action === 'remove' ? 'sets.remove' : 'sets.restore';
+  const perm = action === 'hide' || action === 'unhide' ? 'sets.check' : action === 'remove' ? 'sets.remove' : 'sets.restore';
   if (!can(user.role, perm)) throw forbidden();
   const r = await loadVisibleSet(env, user, id);
   const sql = {
