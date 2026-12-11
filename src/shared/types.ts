@@ -151,6 +151,24 @@ export interface AppSettings {
   doneSound: DoneSound;
   /** Telegram chat id that gets the quota / OCR alerts ('' = dashboard only). */
   alertTelegramChatId: string;
+  /** Team goal: finished sets per day for the whole team (0 = no goal shown). Never per person. */
+  teamTarget: number;
+  /** When the day's round closes (HH:MM, Bangkok), shown next to the goal. */
+  teamCutoff: string;
+}
+
+/** History page banner: today's team numbers (idea H). */
+export interface TodaySummary {
+  date: string;
+  total: number;
+  complete: number;
+  missing: number;
+  ocrWaiting: number;
+  target: number;
+  cutoff: string;
+  /** Enabled Local OCR computers, and how many of them are online now. */
+  ocrComputers: number;
+  ocrOnline: number;
 }
 
 export const DONE_SOUNDS = ['voice', 'tone', 'off'] as const;
@@ -188,6 +206,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reviewEachPhoto: true,
   doneSound: 'voice',
   alertTelegramChatId: '',
+  teamTarget: 200,
+  teamCutoff: '19:00',
 };
 
 /** Field-app settings a capture profile may set for itself; anything absent follows the global ("ทั่วไป") value. */

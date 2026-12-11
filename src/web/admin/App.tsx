@@ -1,8 +1,8 @@
 import { AlertBar, type ActiveAlert } from './Alerts';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePresence } from '../shared/presence';
 import { api, ApiError } from '../shared/api';
-import { MeContext, type Me } from './context';
+import { MeContext, TodayContext, type Me } from './context';
 import { History } from './History';
 import { FieldConfig } from './FieldConfig';
 import { WorkflowConfig } from './WorkflowConfig';
@@ -11,7 +11,9 @@ import { DriveStorage } from './DriveStorage';
 import { AuditLog } from './AuditLog';
 import { OcrPage } from './OcrPage';
 import { applyNewVersion, checkForNewVersion, onNewVersion } from '../shared/appversion';
-import { Scene, Seal } from '../shared/Wuhou';
+import { Seal } from '../shared/Wuhou';
+import { HongyaScene, usePauseWhenAway } from './Hongya';
+import type { TodaySummary } from '../../shared/types';
 
 const ROLE_TH: Record<string, string> = { super_admin: 'ผู้ดูแลสูงสุด', admin: 'ผู้ดูแล', reviewer: 'ผู้ตรวจสอบ', operator: 'พนักงานภาคสนาม' };
 
@@ -72,6 +74,27 @@ export function App() {
 
   const value = useMemo<Me | null>(() => (me ? { ...me, can: (p: string) => me.permissions.includes(p) } : null), [me]);
 
+  // Theme H: today's team numbers (history banner) and OCR computers online (sidebar). Cached 60 s.
+  const [today, setToday] = useState<TodaySummary | null>(null);
+  const todayAt = useRef(0);
+  const canViewSets = !!me?.permissions.includes('sets.view');
+  const refreshToday = useCallback(
+    async (force = false) => {
+      if (!canViewSets) return;
+      if (!force && Date.now() - todayAt.current < 60_000) return;
+      todayAt.current = Date.now();
+      try {
+        setToday(await api<TodaySummary>('GET', '/api/admin/today'));
+      } catch {
+        todayAt.current = 0;
+      }
+    },
+    [canViewSets],
+  );
+  useEffect(() => void refreshToday(), [refreshToday]);
+  const todayValue = useMemo(() => ({ summary: today, refresh: refreshToday }), [today, refreshToday]);
+  usePauseWhenAway();
+
   if (state === 'loading') return <div className="center"><span className="spinner" aria-label="กำลังโหลด" /></div>;
   if (state === 'login' || !value) return <Login onDone={load} />;
   if (value.user.mustChangePassword) return <ChangePassword onDone={load} />;
@@ -81,62 +104,70 @@ export function App() {
 
   return (
     <MeContext.Provider value={value}>
-      <div className="shell">
-        <aside className="sidebar">
-          <Scene className="sidebar-scene" align="xMaxYMax" />
-          <div className="brand">
-            <Seal className="brand-mark" />
-            <div>
-              <div className="brand-name">Vehicle Photos</div>
-              <div className="small muted">แดชบอร์ดผู้ดูแล</div>
+      <TodayContext.Provider value={todayValue}>
+        <div className="shell">
+          <aside className="sidebar">
+            <HongyaScene className="sidebar-scene" />
+            <div className="brand">
+              <Seal className="brand-mark" char="洪" />
+              <div>
+                <div className="brand-name">Vehicle Photos</div>
+                <div className="small muted">แดชบอร์ดผู้ดูแล</div>
+              </div>
             </div>
-          </div>
-          <nav aria-label="เมนูหลัก">
-            {allowed.map((n) => (
-              <a key={n.path} href={`#/${n.path}`} className={`nav-link ${active?.path === n.path ? 'is-active' : ''}`} aria-current={active?.path === n.path ? 'page' : undefined}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d={n.icon} />
-                </svg>
-                {n.label}
-              </a>
-            ))}
-          </nav>
-          <div className="sidebar-foot">
-            <div className="small">
-              <strong>{value.user.displayName}</strong>
-              <div className="muted">{ROLE_TH[value.user.role] ?? value.user.role}</div>
-            </div>
-            <button
-              className="btn btn-sm"
-              onClick={async () => {
-                await api('POST', '/api/admin/logout').catch(() => undefined);
-                setState('login');
-              }}
-            >
-              ออกจากระบบ
-            </button>
-          </div>
-        </aside>
-        <main className="content">
-          {value.demo && <div className="banner banner-demo">โหมด DEMO — Google Drive ถูกจำลองในเครื่องและมีบัญชีทดสอบ ห้ามใช้กับข้อมูลจริง</div>}
-          <AlertBar alerts={alerts} onChange={setAlerts} />
-          {newVersion && (
-            <div className="banner banner-info new-version" role="status">
-              <span>มีแดชบอร์ดเวอร์ชันใหม่ · โหลดหน้าใหม่เพื่อใช้ (ตัวกรองจะกลับเป็นค่าเริ่มต้น)</span>
-              <button className="btn btn-sm btn-primary" onClick={() => void applyNewVersion()}>
-                ⟳ โหลดเวอร์ชันใหม่
+            <nav aria-label="เมนูหลัก">
+              {allowed.map((n) => (
+                <a key={n.path} href={`#/${n.path}`} className={`nav-link ${active?.path === n.path ? 'is-active' : ''}`} aria-current={active?.path === n.path ? 'page' : undefined}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d={n.icon} />
+                  </svg>
+                  {n.label}
+                </a>
+              ))}
+            </nav>
+            <div className="sidebar-foot">
+              <div className="small">
+                <strong>{value.user.displayName}</strong>
+                <div className="muted">{ROLE_TH[value.user.role] ?? value.user.role}</div>
+                {!!today?.ocrComputers && (
+                  <div className="ocr-dot" title="คอม Local OCR ที่เปิดอยู่ (อัปเดตเมื่อเปิดหน้าประวัติชุดรูป)">
+                    <span className={`ocr-dot-mark${today.ocrOnline ? ' is-on' : ''}`} aria-hidden />
+                    {today.ocrOnline ? `OCR ออนไลน์ ${today.ocrOnline}/${today.ocrComputers}` : 'OCR ออฟไลน์'}
+                  </div>
+                )}
+              </div>
+              <button
+                className="btn btn-sm"
+                onClick={async () => {
+                  await api('POST', '/api/admin/logout').catch(() => undefined);
+                  setState('login');
+                }}
+              >
+                ออกจากระบบ
               </button>
             </div>
-          )}
-          {active?.path === 'history' && <History />}
-          {active?.path === 'field' && <FieldConfig />}
-          {active?.path === 'workflow' && <WorkflowConfig />}
-          {active?.path === 'members' && <Members />}
-          {active?.path === 'ocr' && <OcrPage />}
-          {active?.path === 'drive' && <DriveStorage />}
-          {active?.path === 'audit' && <AuditLog />}
-        </main>
-      </div>
+          </aside>
+          <main className={`content${active?.path === 'history' ? ' content-hongya' : ''}`}>
+            {value.demo && <div className="banner banner-demo">โหมด DEMO — Google Drive ถูกจำลองในเครื่องและมีบัญชีทดสอบ ห้ามใช้กับข้อมูลจริง</div>}
+            <AlertBar alerts={alerts} onChange={setAlerts} />
+            {newVersion && (
+              <div className="banner banner-info new-version" role="status">
+                <span>มีแดชบอร์ดเวอร์ชันใหม่ · โหลดหน้าใหม่เพื่อใช้ (ตัวกรองจะกลับเป็นค่าเริ่มต้น)</span>
+                <button className="btn btn-sm btn-primary" onClick={() => void applyNewVersion()}>
+                  ⟳ โหลดเวอร์ชันใหม่
+                </button>
+              </div>
+            )}
+            {active?.path === 'history' && <History />}
+            {active?.path === 'field' && <FieldConfig />}
+            {active?.path === 'workflow' && <WorkflowConfig />}
+            {active?.path === 'members' && <Members />}
+            {active?.path === 'ocr' && <OcrPage />}
+            {active?.path === 'drive' && <DriveStorage />}
+            {active?.path === 'audit' && <AuditLog />}
+          </main>
+        </div>
+      </TodayContext.Provider>
     </MeContext.Provider>
   );
 }
@@ -222,7 +253,7 @@ function LoginForm({ onDone }: { onDone: () => void }) {
           }
         }}
       >
-        <Scene className="auth-scene" />
+        <HongyaScene className="auth-scene" />
         <h1>แดชบอร์ดผู้ดูแล</h1>
         <p className="muted small">Vehicle Photos — เข้าสู่ระบบด้วยบัญชีผู้ดูแลหรือผู้ตรวจสอบ</p>
         <label className="field">

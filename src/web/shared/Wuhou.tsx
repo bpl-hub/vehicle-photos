@@ -2,11 +2,11 @@ import { useId } from 'react';
 
 /** Theme "Wuhou Shrine" (idea G) ornaments. All drawn in code: no photos, no external images. */
 
-/** Red seal stamp with 蓉 (Chengdu). Decorative only. */
-export function Seal({ className = '' }: { className?: string }) {
+/** Red seal stamp: 蓉 (Chengdu) by default; the dashboard uses 洪 (theme H). Decorative only. */
+export function Seal({ className = '', char = '蓉' }: { className?: string; char?: '蓉' | '洪' }) {
   return (
     <span className={`seal ${className}`} aria-hidden>
-      蓉
+      {char}
     </span>
   );
 }

@@ -24,3 +24,14 @@ export function useMe(): Me {
   if (!me) throw new Error('MeContext missing');
   return me;
 }
+
+/** Today's team numbers for the history banner + the sidebar's OCR dot (theme H). Fetched at most once a minute. */
+export interface TodayState {
+  summary: import('../../shared/types').TodaySummary | null;
+  /** force = a press of "อัปเดต" (skips the 60-second cache). */
+  refresh: (force?: boolean) => Promise<void>;
+}
+export const TodayContext = createContext<TodayState>({ summary: null, refresh: async () => undefined });
+export function useToday(): TodayState {
+  return useContext(TodayContext);
+}

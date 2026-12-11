@@ -3,7 +3,8 @@ import { api } from '../shared/api';
 import { formatBangkok, isValidTimeString } from '../../shared/time';
 import type { SavedFilter, SetListResponse, SetRow } from '../../shared/types';
 import { DateRangePicker, type DateRange } from './DateRangePicker';
-import { useMe } from './context';
+import { useMe, useToday } from './context';
+import { HistoryBanner, TodayCards } from './Hongya';
 import { exportSets } from './exports';
 import { EXPORT_FORMAT_LABELS, type ExportFormat, type ExportStatus } from '../../shared/exports';
 import { ocrSourceLabel } from './OcrPage';
@@ -18,6 +19,8 @@ const PLATE_SRC_TH: Record<string, string> = { none: 'ยังไม่มี',
 
 export function History() {
   const me = useMe();
+  const today = useToday();
+  useEffect(() => void today.refresh(), [today.refresh]);
   const [range, setRange] = useState<DateRange | null>({ start: me.today, end: me.today });
   const [startTime, setStartTime] = useState('00:00:00');
   const [endTime, setEndTime] = useState('23:59:59');
@@ -184,6 +187,7 @@ export function History() {
   const refresh = () => {
     const c = lastCall.current;
     void load(c.dir, c.cursor, c.prev, { refresh: true, prevTotal: data?.total });
+    void today.refresh(); // banner numbers: at most once a minute
   };
 
   const rows = data?.rows ?? [];
@@ -269,8 +273,42 @@ export function History() {
           }}
         />
       )}
+      {/* Theme H: the page title lives in the banner (h1). */}
+      <HistoryBanner
+        summary={today.summary}
+        refreshing={loading}
+        onRefresh={() => {
+          const c = lastCall.current;
+          void load(c.dir, c.cursor, c.prev, { refresh: true, prevTotal: data?.total });
+          void today.refresh(true);
+        }}
+        csv={
+          me.can('sets.export') && exportInfo?.formats.includes('csv')
+            ? (() => {
+                const max = exportInfo.maxSets.csv;
+                const why = exporting
+                  ? 'กำลังส่งออกอยู่'
+                  : exportInfo.remainingToday <= 0
+                    ? 'วันนี้ส่งออกครบแล้ว'
+                    : selected.size === 0
+                      ? 'ติ๊กเลือกชุดในตารางก่อน'
+                      : selected.size > max
+                        ? `เลือกเกิน ${max} ชุด`
+                        : '';
+                return { disabled: !!why, why, onClick: () => void runExport('csv') };
+              })()
+            : null
+        }
+      />
+      <TodayCards
+        summary={today.summary}
+        canEditGoal={me.can('config.edit')}
+        onSaveGoal={async (teamTarget, teamCutoff) => {
+          await api('PUT', '/api/admin/team-target', { teamTarget, teamCutoff });
+          await today.refresh(true);
+        }}
+      />
       <div className="page-head">
-        <h1>ประวัติชุดรูป</h1>
         <span className="muted small">1 แถว = 1 ชุดรูปที่สมบูรณ์ · เวลาเป็นเวลาประเทศไทย (Asia/Bangkok)</span>
       </div>
 
@@ -549,7 +587,7 @@ export function History() {
           <button className="btn btn-sm" disabled={!data?.prevCursor || loading} onClick={() => void load('first')}>« หน้าแรก</button>
           <button className="btn btn-sm" disabled={!data?.prevCursor || loading} onClick={() => void load('prev', data!.prevCursor, { offset, count: rows.length })}>‹ ก่อนหน้า</button>
           <span className="small muted">หน้า {page.toLocaleString()} จาก {pages.toLocaleString()}</span>
-          <button className="btn btn-sm" disabled={!data?.nextCursor || loading} onClick={() => void load('next', data!.nextCursor, { offset, count: rows.length })}>ถัดไป ›</button>
+          <button className="btn btn-sm btn-game" disabled={!data?.nextCursor || loading} onClick={() => void load('next', data!.nextCursor, { offset, count: rows.length })}>ถัดไป ›</button>
           <button className="btn btn-sm" disabled={!data?.nextCursor || loading} onClick={() => void load('last')}>หน้าสุดท้าย »</button>
         </nav>
       </section>
