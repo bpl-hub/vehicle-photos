@@ -5,6 +5,7 @@ import { formatBangkok } from '../../shared/time';
 import { useMe } from './context';
 import { addFileToZip } from './zip';
 import { isIdle, onWake, trackActivity } from '../shared/activity';
+import { RefreshButton } from '../shared/RefreshButton';
 
 /** How often the OCR page refreshes itself while someone is looking at it. */
 const OCR_REFRESH_MS = 60_000;
@@ -74,10 +75,13 @@ export function OcrPage() {
   }, []);
   const canManage = me.can('drive.manage');
 
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   async function load() {
     const [s, cfg] = await Promise.all([api('GET', '/api/admin/ocr/status'), me.can('config.edit') ? api<AppSettings>('GET', '/api/admin/settings') : Promise.resolve(null)]);
     setSt(s);
     setSettings(cfg);
+    setLoadedAt(Date.now());
   }
   useEffect(() => {
     void load().catch((e) => setMsg({ ok: false, text: e.message }));
@@ -144,6 +148,17 @@ export function OcrPage() {
       <div className="page-head">
         <h1>อ่านป้ายทะเบียน (OCR)</h1>
         <span className="muted small">อ่านป้ายเบื้องหลังหลังรูปป้ายอัปโหลดเสร็จ ไม่ทำให้การถ่ายช้า ผู้ดูแลแก้ทะเบียนเองได้เสมอ และการแก้มือจะไม่ถูก OCR ทับ</span>
+        <RefreshButton
+          at={loadedAt}
+          busy={refreshing}
+          title="โหลดคิว OCR และสถานะคอม Local OCR ใหม่ตอนนี้ (ปกติหน้านี้อัปเดตเองทุก 60 วิ ขณะมีคนใช้งาน)"
+          onRefresh={() => {
+            setRefreshing(true);
+            load()
+              .catch((e) => setMsg({ ok: false, text: e.message }))
+              .finally(() => setRefreshing(false));
+          }}
+        />
       </div>
       {msg && <p className={`banner ${msg.ok ? 'banner-ok' : 'banner-bad'}`}>{msg.text}</p>}
 

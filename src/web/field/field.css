@@ -227,3 +227,8 @@
 .fa-pa-form .field span { color: #fff; }
 .fa-pa-input { font-family: var(--mono); font-size: 22px; letter-spacing: 1px; text-transform: uppercase; }
 .fa-pa-err { margin: 0; color: #ffb4a8; }
+
+/* "อัปเดต": new app version ready */
+.fa-update { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.fa-menu .btn-icon, .fa-menu-panel .btn { position: relative; }
+.fa-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }

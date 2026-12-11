@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RefreshButton } from '../shared/RefreshButton';
 import { api } from '../shared/api';
 import { formatBangkok } from '../../shared/time';
 
@@ -9,25 +10,36 @@ export function AuditLog() {
   const [action, setAction] = useState('');
   const [error, setError] = useState('');
 
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** Bumped by "อัปเดต": loads the same page again. */
+  const [tick, setTick] = useState(0);
+
   const before = stack[stack.length - 1];
   useEffect(() => {
     const p = new URLSearchParams({ pageSize: '50' });
     if (before) p.set('before', String(before));
     if (action) p.set('action', action);
-    api('GET', `/api/admin/audit?${p}`).then(
-      (r) => {
-        setRows(r.rows);
-        setNext(r.nextBefore);
-      },
-      (e) => setError(e.message),
-    );
-  }, [before, action]);
+    setBusy(true);
+    api('GET', `/api/admin/audit?${p}`)
+      .then(
+        (r) => {
+          setRows(r.rows);
+          setNext(r.nextBefore);
+          setError('');
+          setLoadedAt(Date.now());
+        },
+        (e) => setError(e.message),
+      )
+      .finally(() => setBusy(false));
+  }, [before, action, tick]);
 
   return (
     <div className="page">
       <div className="page-head">
         <h1>บันทึกการใช้งาน</h1>
         <span className="muted small">ทุกการเปลี่ยนแปลงโดยผู้ดูแล เรียงจากล่าสุด</span>
+        <RefreshButton at={loadedAt} busy={busy} onRefresh={() => setTick((n) => n + 1)} title="โหลดบันทึกหน้านี้ใหม่" />
       </div>
       <section className="card table-card">
         <div className="table-toolbar">

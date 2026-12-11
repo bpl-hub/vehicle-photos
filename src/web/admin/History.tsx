@@ -8,6 +8,7 @@ import { exportSets } from './exports';
 import { EXPORT_FORMAT_LABELS, type ExportFormat, type ExportStatus } from '../../shared/exports';
 import { ocrSourceLabel } from './OcrPage';
 import { photoBaseName, photoFileName, savePhotos } from './savephotos';
+import { RefreshButton } from '../shared/RefreshButton';
 
 type Dir = 'first' | 'next' | 'prev' | 'last';
 
@@ -70,6 +71,11 @@ export function History() {
     return () => document.removeEventListener('click', close);
   }, [exportMenu]);
   const reqId = useRef(0);
+  /** The last page asked for, so "อัปเดต" loads the same page again (same filters, same position). */
+  const lastCall = useRef<{ dir: Dir; cursor?: string | null; prev?: { offset: number; count: number } }>({ dir: 'first' });
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  /** Sets that appeared since the previous load of the same filter (shown after "อัปเดต"). */
+  const [newSince, setNewSince] = useState(0);
   const lastAutoOpen = useRef<string | null>(null);
 
   const timeError =
@@ -80,9 +86,11 @@ export function History() {
         : '';
 
   const load = useCallback(
-    async (dir: Dir, cursor?: string | null, prev?: { offset: number; count: number }) => {
+    async (dir: Dir, cursor?: string | null, prev?: { offset: number; count: number }, opts?: { refresh?: boolean; prevTotal?: number }) => {
       if (timeError) return;
       const id = ++reqId.current;
+      const refreshing = !!opts?.refresh;
+      if (!refreshing) lastCall.current = { dir, cursor, prev };
       setLoading(true);
       setError('');
       const params = new URLSearchParams({ pageSize: String(pageSize), status, visibility, sort, direction: dir });
@@ -101,6 +109,8 @@ export function History() {
         const res = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
         if (id !== reqId.current) return;
         setData(res);
+        setLoadedAt(Date.now());
+        setNewSince(opts?.refresh && opts.prevTotal != null ? Math.max(0, res.total - opts.prevTotal) : 0);
         // A whole parcel number with exactly one set: open its photos right away.
         if (dir === 'first' && res.parcelExact && res.rows.length === 1 && res.rows[0].imagesAllowed && lastAutoOpen.current !== res.parcelExact) {
           lastAutoOpen.current = res.parcelExact;
@@ -123,6 +133,58 @@ export function History() {
     const t = setTimeout(() => void load('first'), 250);
     return () => clearTimeout(t);
   }, [load]);
+
+  /** Last set hidden from the list, for "เลิกทำ". */
+  const [hiddenNote, setHiddenNote] = useState<{ row: SetRow; index: number } | null>(null);
+  /**
+   * "✓ ซ่อน" in the row (= checked): one request, no reload. In the normal view the row leaves the
+   * list at once; "เลิกทำ" puts it back. In the "ซ่อนอยู่" / "ทั้งหมด" views the row just changes.
+   */
+  async function hideSet(r: SetRow, hide: boolean) {
+    setError('');
+    try {
+      await api('POST', `/api/admin/sets/${r.id}/${hide ? 'hide' : 'unhide'}`);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    const leaves = (hide && visibility === 'normal') || (!hide && visibility === 'hidden');
+    if (!leaves) return patchRow(r.id, { hidden: hide });
+    setData((d) => {
+      if (!d) return d;
+      const index = d.rows.findIndex((x) => x.id === r.id);
+      if (hide) setHiddenNote({ row: { ...r, hidden: true }, index });
+      return { ...d, rows: d.rows.filter((x) => x.id !== r.id), total: Math.max(0, d.total - 1) };
+    });
+    setSelected((s) => {
+      const n = new Set(s);
+      n.delete(r.id);
+      return n;
+    });
+  }
+  async function undoHide() {
+    const note = hiddenNote;
+    if (!note) return;
+    setHiddenNote(null);
+    try {
+      await api('POST', `/api/admin/sets/${note.row.id}/unhide`);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    setData((d) => {
+      if (!d || d.rows.some((x) => x.id === note.row.id)) return d;
+      const rows = [...d.rows];
+      rows.splice(Math.max(0, Math.min(note.index, rows.length)), 0, { ...note.row, hidden: false });
+      return { ...d, rows, total: d.total + 1 };
+    });
+  }
+
+  /** "อัปเดต": the same page again with the same filters (one request, no full-page reload). */
+  const refresh = () => {
+    const c = lastCall.current;
+    void load(c.dir, c.cursor, c.prev, { refresh: true, prevTotal: data?.total });
+  };
 
   const rows = data?.rows ?? [];
   /** Change one row in place (an edit in the list or in the photo-set view): no reload, page stays. */
@@ -306,9 +368,11 @@ export function History() {
 
       <section className="card table-card">
         <div className="table-toolbar">
+          <RefreshButton onRefresh={refresh} at={loadedAt} busy={loading} title="โหลดรายการหน้านี้ใหม่ (ตัวกรองเดิม หน้าเดิม) เช่น มีชุดที่เพิ่งถ่ายเข้ามา" />
           <span className="small muted" aria-live="polite">
             {loading ? <span className="spinner" /> : total === 0 ? 'ไม่พบรายการ' : `แสดง ${offset + 1}–${offset + rows.length} จาก ${total.toLocaleString()} ชุด`}
           </span>
+          {!loading && newSince > 0 && <span className="pill pill-ok small" role="status">+{newSince.toLocaleString()} ชุดใหม่</span>}
           <span style={{ flex: 1 }} />
           {me.can('sets.export') && exportInfo && exportInfo.formats.length > 0 && (
             <>
@@ -413,6 +477,14 @@ export function History() {
         )}
         {exportNote && <p className={`banner ${exportNote.ok ? 'banner-ok' : 'banner-warn'}`} role="status">{exportNote.text}</p>}
         {error && <p className="banner banner-bad">{error}</p>}
+        {hiddenNote && (
+          <p className="banner banner-ok small hidden-note" role="status">
+            ✓ ซ่อน {hiddenNote.row.publicId}
+            {hiddenNote.row.parcelNo ? ` · ${hiddenNote.row.parcelNo}` : ''} แล้ว (ตรวจแล้ว)
+            <button className="btn btn-sm" onClick={() => void undoHide()}>เลิกทำ</button>
+            <button className="btn btn-sm btn-icon" aria-label="ปิด" onClick={() => setHiddenNote(null)}>✕</button>
+          </p>
+        )}
         <div className="table-scroll">
           <table className="table">
             <thead>
@@ -456,6 +528,7 @@ export function History() {
                   onView={() => setViewing(r.id)}
                   onDetails={() => setDetails(r.id)}
                   onDelete={me.can('sets.remove') ? () => setDeleting([r.id]) : undefined}
+                  onHide={me.can('sets.hide') ? () => void hideSet(r, !r.hidden) : undefined}
                   parcelOnly={parcelOnlyIds.has(r.workflowId ?? 'default')}
                   profileName={profiles.length > 1 ? profiles.find((p) => p.id === r.workflowId)?.name : undefined}
                   canEditPlate={me.can('sets.editPlate')}
@@ -489,7 +562,7 @@ export function History() {
           onRowChanged={(patch) => patchRow(viewing, patch)}
         />
       )}
-      {details && <SetDetails id={details} onClose={() => setDetails(null)} onChanged={() => void load('first')} />}
+      {details && <SetDetails id={details} onClose={() => setDetails(null)} onChanged={() => void load('first')} onRowChanged={(patch) => patchRow(details, patch)} />}
     </div>
   );
 }
@@ -626,6 +699,7 @@ function Row({
   onView,
   onDetails,
   onDelete,
+  onHide,
   profileName,
   canEditPlate,
   onPlateSaved,
@@ -641,6 +715,8 @@ function Row({
   onView: () => void;
   onDetails: () => void;
   onDelete?: () => void;
+  /** "ซ่อน" = checked: hide the whole set from the normal list (or show it again). */
+  onHide?: () => void;
   profileName?: string;
   canEditPlate?: boolean;
   onPlateSaved?: (plate: string | null) => void;
@@ -717,7 +793,8 @@ function Row({
       <td className="nowrap">
         <span className={`pill ${complete ? 'pill-ok' : 'pill-warn'}`}>
           {r.activeCount} / {r.requiredCount}
-        </span>
+        </span>{' '}
+        <SaveSetButton r={r} />
       </td>
       <td>{storageLabel(r)}</td>
       <td>
@@ -733,6 +810,15 @@ function Row({
           ) : (
             <button className="btn btn-sm" disabled>เปิดชุดใน Drive</button>
           )}
+          {onHide && (
+            <button
+              className="btn btn-sm"
+              onClick={onHide}
+              title={r.hidden ? 'เอาชุดนี้กลับมาแสดงในประวัติปกติ' : 'ตรวจเสร็จแล้ว: ซ่อนชุดนี้จากรายการ (ไฟล์ใน Drive ไม่ถูกแตะต้อง ดูได้ที่ "การแสดงผล: ซ่อนอยู่")'}
+            >
+              {r.hidden ? 'เลิกซ่อน' : '✓ ซ่อน'}
+            </button>
+          )}
           {onDelete && (
             <button className="btn btn-sm btn-danger btn-icon" onClick={onDelete} title={`ลบ ${r.publicId}`} aria-label={`ลบ ${r.publicId}`}>
               🗑
@@ -744,17 +830,73 @@ function Row({
   );
 }
 
-function useSetDetails(id: string) {
-  const [d, setD] = useState<any>(null);
-  const [error, setError] = useState('');
-  const reload = useCallback(() => {
-    api('GET', `/api/admin/sets/${id}`).then(setD, (e) => setError(e.message));
-  }, [id]);
-  useEffect(reload, [reload]);
-  return { d, error, reload };
+/**
+ * 💾 in the list row: save every photo of the set (not hidden) without opening it. One request
+ * for the set's photo list (~12 D1 rows), then the photos themselves (often already cached).
+ */
+function SaveSetButton({ r }: { r: SetRow }) {
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const disabled = !r.imagesAllowed || r.activeCount === 0 || !!busy;
+  async function run() {
+    setBusy('…');
+    setErr('');
+    try {
+      const d = await api<any>('GET', `/api/admin/sets/${r.id}`);
+      const list = d.steps
+        .map((st: any) => ({ step: st, img: st.images.find((i: any) => i.active) ?? null }))
+        .filter((p: any) => p.img?.displayUrl && !p.img.hidden);
+      if (list.length === 0) throw new Error('ไม่มีรูปให้บันทึก');
+      await savePhotos(
+        list.map((p: any) => ({ url: p.img.displayUrl, name: photoFileName(d.set, p.step.index) })),
+        (done, total) => setBusy(`${done}/${total}`),
+      );
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  }
+  const title = !r.imagesAllowed
+    ? 'ชุดเก่า — บันทึกรูปจาก Drive แทน'
+    : err || `บันทึกรูปทั้งชุด (${r.activeCount} รูป ไม่รวมรูปที่ซ่อน) · ชื่อไฟล์ ${photoBaseName(r)}_1.jpg …`;
+  return (
+    <button className={`btn btn-sm btn-icon${err ? ' btn-danger' : ''}`} onClick={() => void run()} disabled={disabled} title={title} aria-label={`บันทึกรูปทั้งชุด ${r.publicId}`}>
+      {busy ? <span className="small">{busy === '…' ? <span className="spinner" /> : busy}</span> : '💾'}
+    </button>
+  );
 }
 
-function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+/**
+ * One set's details (one request). Every load also hands the fresh list-row data to `onRow`, so
+ * the history row behind the popup shows the same thing without loading the list again.
+ */
+function useSetDetails(id: string, onRow?: (row: SetRow) => void) {
+  const [d, setD] = useState<any>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [at, setAt] = useState<number | null>(null);
+  const onRowRef = useRef(onRow);
+  onRowRef.current = onRow;
+  const reload = useCallback(() => {
+    setBusy(true);
+    api('GET', `/api/admin/sets/${id}`)
+      .then(
+        (r) => {
+          setD(r);
+          setError('');
+          setAt(Date.now());
+          if (r?.set) onRowRef.current?.(r.set);
+        },
+        (e) => setError(e.message),
+      )
+      .finally(() => setBusy(false));
+  }, [id]);
+  useEffect(reload, [reload]);
+  return { d, error, reload, busy, at };
+}
+
+function Modal({ title, onClose, children, wide, actions }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; actions?: React.ReactNode }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', k);
@@ -765,6 +907,8 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
       <div className={`modal card ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
+          <span style={{ flex: 1 }} />
+          {actions}
           <button className="btn btn-sm btn-icon" onClick={onClose} aria-label="ปิด" autoFocus>
             ✕
           </button>
@@ -787,7 +931,7 @@ function SetViewer({
   onRowChanged?: (patch: Partial<SetRow>) => void;
   parcelOnly?: boolean;
 }) {
-  const { d, error, reload } = useSetDetails(id);
+  const { d, error, reload, busy: loadingSet, at } = useSetDetails(id, onRowChanged);
   const me = useMe();
   const canHide = me.can('sets.hide');
   const [showHidden, setShowHidden] = useState(false);
@@ -838,7 +982,12 @@ function SetViewer({
   };
 
   return (
-    <Modal title={d ? `${d.set.publicId} · ${parcelOnly ? d.set.parcelNo ?? 'ไม่มีเลขพัสดุ' : d.set.plateDisplay}` : 'ชุดรูป'} onClose={onClose} wide>
+    <Modal
+      title={d ? `${d.set.publicId} · ${parcelOnly ? d.set.parcelNo ?? 'ไม่มีเลขพัสดุ' : d.set.plateDisplay}` : 'ชุดรูป'}
+      onClose={onClose}
+      wide
+      actions={<RefreshButton onRefresh={reload} at={at} busy={loadingSet} title="โหลดชุดรูปนี้ใหม่ เช่น รูปที่เพิ่งส่งเข้ามา หรือผล OCR ล่าสุด" />}
+    >
       {error && <p className="banner banner-bad">{error}</p>}
       {d && canEdit && (
         <div className="viewer-plate">
@@ -926,9 +1075,10 @@ function SetViewer({
                             💾 บันทึก
                           </button>
                         )}
-                        {canHide && (
+                        {/* Hiding is done per set from the list ("ซ่อน" = checked); here only undo an older photo hide. */}
+                        {canHide && img.hidden && (
                           <button className="btn btn-sm" disabled={!!busy} onClick={() => void toggleHidden(img, label)}>
-                            {img.hidden ? 'เลิกซ่อน' : '🙈 ซ่อน'}
+                            เลิกซ่อน
                           </button>
                         )}
                       </span>
@@ -960,9 +1110,9 @@ function SetPhoto({ img, alt }: { img: { displayUrl: string; directUrl?: string 
   );
 }
 
-function SetDetails({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+function SetDetails({ id, onClose, onChanged, onRowChanged }: { id: string; onClose: () => void; onChanged: () => void; onRowChanged?: (patch: Partial<SetRow>) => void }) {
   const me = useMe();
-  const { d, error, reload } = useSetDetails(id);
+  const { d, error, reload, busy: loadingSet, at } = useSetDetails(id, onRowChanged);
   const [plate, setPlate] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -983,7 +1133,12 @@ function SetDetails({ id, onClose, onChanged }: { id: string; onClose: () => voi
   }
 
   return (
-    <Modal title={d ? `รายละเอียด · ${d.set.publicId}` : 'รายละเอียด'} onClose={onClose} wide>
+    <Modal
+      title={d ? `รายละเอียด · ${d.set.publicId}` : 'รายละเอียด'}
+      onClose={onClose}
+      wide
+      actions={<RefreshButton onRefresh={reload} at={at} busy={loadingSet} title="โหลดรายละเอียดชุดนี้ใหม่ (สถานะ OCR การจัดเก็บ ประวัติแก้ทะเบียน)" />}
+    >
       {error && <p className="banner banner-bad">{error}</p>}
       {!d && !error && <span className="spinner" />}
       {d && (

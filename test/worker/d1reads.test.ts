@@ -135,6 +135,76 @@ describe('D1 rows read stay small on hot paths (free plan: 5M/day)', () => {
     expect(m.meter.read, m.top()).toBeLessThanOrEqual(60);
   });
 
+  /**
+   * "อัปเดต" buttons: one press = the same request the screen already makes, read again. Each
+   * must stay a small fixed cost (no polling was added; presses are by hand).
+   */
+  it('"อัปเดต" on history: the same page again, also page 2 (cursor)', async () => {
+    const today = bangkokDate(Date.now());
+    const base = `/api/admin/sets?startDate=${today}&endDate=${today}&pageSize=20&status=finalized&visibility=normal&sort=newest`;
+    // A busier "today": 60 sets, so there is a page 2.
+    await testEnv.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60)
+       INSERT INTO rounds (id, seq, public_id, client_round_id, operator_id, workflow_version_id, started_at, started_at_source, created_at, op_date,
+         status, finalized_at, required_count, active_count, uploaded_count, plate_source, ocr_status, unknown_label, folder_status, updated_at, workflow_id)
+       SELECT 'today-' || i, 800000 + i, 'TODAY-' || i, 'today-c-' || i, operator_id, workflow_version_id, started_at - i * 1000, started_at_source, created_at, op_date,
+         'finalized', finalized_at, required_count, active_count, uploaded_count, plate_source, ocr_status, unknown_label, folder_status, updated_at, workflow_id
+       FROM rounds, n WHERE rounds.id = (SELECT id FROM rounds WHERE id NOT LIKE 'old-%' ORDER BY started_at DESC LIMIT 1)`,
+    ).run();
+    const first = await admin.json('GET', `${base}&direction=first`);
+    expect(first.body.nextCursor).toBeTruthy();
+    const m = meteredEnv();
+    admin.env = m.env;
+    try {
+      const r1 = await admin.json('GET', `${base}&direction=first`);
+      expect(r1.status).toBe(200);
+      const r2 = await admin.json('GET', `${base}&direction=next&cursor=${encodeURIComponent(first.body.nextCursor)}`);
+      expect(r2.status).toBe(200);
+      expect(r2.body.rows.length).toBe(20);
+    } finally {
+      admin.env = testEnv;
+    }
+    // Two presses (page 1 and page 2), ~60 sets today and OLD_ROUNDS old ones that must not be read.
+    expect(m.meter.read, m.top()).toBeLessThanOrEqual(2 * 150);
+  });
+
+  it('"อัปเดต" on one photo set (popup) reads only that set', async () => {
+    const id = (await testEnv.DB.prepare(`SELECT id FROM rounds WHERE id NOT LIKE 'old-%' AND id NOT LIKE 'today-%' LIMIT 1`).first<{ id: string }>())!.id;
+    const m = meteredEnv();
+    admin.env = m.env;
+    try {
+      const r = await admin.json('GET', `/api/admin/sets/${id}`);
+      expect(r.status).toBe(200);
+    } finally {
+      admin.env = testEnv;
+    }
+    expect(m.meter.read, m.top()).toBeLessThanOrEqual(60);
+  });
+
+  it('"อัปเดต" in the field app reloads settings with a few rows', async () => {
+    const m = meteredEnv();
+    field.env = m.env;
+    try {
+      const r = await field.json('GET', '/api/field/bootstrap');
+      expect(r.status).toBe(200);
+    } finally {
+      field.env = testEnv;
+    }
+    expect(m.meter.read, m.top()).toBeLessThanOrEqual(40);
+  });
+
+  it('"อัปเดต" on members and audit log', async () => {
+    const m = meteredEnv();
+    admin.env = m.env;
+    try {
+      expect((await admin.json('GET', '/api/admin/users')).status).toBe(200);
+      expect((await admin.json('GET', '/api/admin/audit?pageSize=50')).status).toBe(200);
+    } finally {
+      admin.env = testEnv;
+    }
+    expect(m.meter.read, m.top()).toBeLessThanOrEqual(150);
+  });
+
   it('field app: one photo set end to end', async () => {
     const m = meteredEnv();
     field.env = m.env;
