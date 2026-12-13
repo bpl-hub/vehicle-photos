@@ -32,7 +32,10 @@ import {
   validateProfileFieldSettings,
   saveProfileFieldSettings,
   validateSteps,
+  getScanPresets,
+  saveScanPresets,
 } from '../services/config';
+import { sanitizePresets } from '../../shared/scan';
 import { listSets, type HistoryQuery, isRecent } from '../services/history';
 import { todaySummary } from '../services/today';
 import { acknowledgeAlert, activeAlerts, ALERT_KEYS, alertSetup, sendTelegram, type AlertKey } from '../services/alerts';
@@ -645,6 +648,19 @@ admin.post('/workflow', requirePermission('config.edit'), async (c) => {
   const id = await publishWorkflow(c.env, valid, String(note ?? '').slice(0, 200), c.get('user').id, Date.now(), workflowId);
   await audit(c.env, c.get('user'), 'workflow.published', { type: 'workflow', id: String(id) }, { workflowId, steps: valid.map((s) => s.id) }, clientIp(c));
   return c.json({ id });
+});
+
+// ---------- Scan rule sets ("ชุดกฎ", idea I) ----------
+admin.get('/scan-presets', requirePermission('config.edit'), async (c) => c.json({ presets: await getScanPresets(c.env) }));
+
+/** Replace the whole set of saved rule sets. Steps linked by name pick up the change at once. */
+admin.put('/scan-presets', requirePermission('config.edit'), async (c) => {
+  const { presets } = await readJson<{ presets: unknown }>(c);
+  const clean = sanitizePresets(presets);
+  if (JSON.stringify(clean).length > 50_000) throw badRequest('ชุดกฎใหญ่เกินไป');
+  await saveScanPresets(c.env, clean, c.get('user').id, Date.now());
+  await audit(c.env, c.get('user'), 'scan_presets.saved', { type: 'settings', id: 'scan_presets' }, { names: Object.keys(clean) }, clientIp(c));
+  return c.json({ presets: clean });
 });
 
 // ---------- Languages & translations ----------

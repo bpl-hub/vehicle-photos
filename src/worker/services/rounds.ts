@@ -1,4 +1,5 @@
-import { applyBarCode, recordParcelReads, setParcelManual } from './ocr';
+import { applyBarCode, parcelDuplicateOf, recordParcelReads, setParcelManual, setParcelScanned } from './ocr';
+import { scanOn } from '../../shared/scan';
 import { normalizeParcelNo, parcelFromCode } from '../../shared/plate';
 import type { AuthUser, Env } from '../env';
 import type {
@@ -272,6 +273,7 @@ export async function completeImage(
   const after = await env.DB.prepare(`SELECT active, status, uploaded_at FROM images WHERE id = ?`).bind(imageId).first<any>();
   const workflow = await getWorkflow(env, round.workflow_version_id);
   const step = workflow?.steps.find((s) => s.id === image.step_id);
+  let dup: string | null = null;
   // A bar number decoded on the phone is the most reliable automatic source.
   if (after.active && input.barCode && (await applyBarCode(env, round.id, String(input.barCode), 'device', now))) {
     await enqueueStmt(env, 'rename_folder', round.id, null, now).run();
@@ -285,7 +287,9 @@ export async function completeImage(
     // Nothing could be decoded on the phone and the operator typed the number ("พิมพ์เลขพัสดุเอง"):
     // a typed number wins and counts as checked, so no OCR call is spent on this photo.
     const typed = normalizeParcelNo(String(input.manualParcelNo ?? '').slice(0, 60)).slice(0, 30);
-    const willRead = settings.ocrProvider !== 'none' && !typed;
+    // Scanned live before the photo (idea I): the number is known, so this photo is not read by OCR.
+    const scanned = scanOn(step) && input.scanned?.value ? normalizeParcelNo(String(input.scanned.value).slice(0, 60)).slice(0, 30) : '';
+    const willRead = settings.ocrProvider !== 'none' && !typed && !scanned;
     const r = await recordParcelReads(
       env,
       round.id,
@@ -294,13 +298,18 @@ export async function completeImage(
     );
     if (willRead && r && r.check !== 'ok') await enqueueStmt(env, 'ocr', round.id, { imageId, kind: 'parcel' }, now).run();
     if (typed) await setParcelManual(env, round.id, typed, now);
+    else if (scanned) {
+      await setParcelScanned(env, round.id, scanned, input.scanned?.source === 'manual' ? 'manual' : 'scan', now);
+      const scope = step.scan?.dupScope;
+      if (scope === 'server' || scope === 'both') dup = await parcelDuplicateOf(env, round.id, scanned);
+    }
   } else if (step?.ocr && settings.ocrProvider !== 'none' && round.plate_source !== 'manual') {
     await env.DB.batch([
       enqueueStmt(env, 'ocr', round.id, { imageId, kind: step.ocrKind ?? 'plate' }, now),
       env.DB.prepare(`UPDATE rounds SET ocr_status = 'pending' WHERE id = ?`).bind(round.id),
     ]);
   }
-  return { imageId, active: !!after.active, status: after.active ? 'uploaded' : 'superseded', uploadedAt: after.uploaded_at };
+  return { imageId, active: !!after.active, status: after.active ? 'uploaded' : 'superseded', uploadedAt: after.uploaded_at, ...(dup ? { parcelDuplicate: dup } : {}) };
 }
 
 export async function finalizeRound(

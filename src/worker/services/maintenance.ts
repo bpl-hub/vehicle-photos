@@ -48,7 +48,7 @@ export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl 
     const { imageId, force, kind = 'plate', via } = JSON.parse(job.payload ?? '{}') as { imageId: string; force?: boolean; kind?: OcrKind; via?: 'vision' };
     if (kind === 'parcel') {
       // Parcel labels: ocr_status is about the plate, so it is left alone here.
-      if ((settings.ocrProvider === 'none' && via !== 'vision') || (round.parcel_no_source === 'manual' && !force)) {
+      if ((settings.ocrProvider === 'none' && via !== 'vision') || ((round.parcel_no_source === 'manual' || round.parcel_no_source === 'scan') && !force)) {
         await parcelOcrFailed(env, round.id);
         return;
       }

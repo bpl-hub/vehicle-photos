@@ -4,7 +4,7 @@ import type { BeginImageRequest, CompleteImageRequest, FieldBootstrap } from '..
 import { login, logout, requireSession, validateNewPassword, createPasswordHash, revokeUserSessions } from '../auth/session';
 import { verifyPassword } from '../crypto';
 import { ApiError, badRequest, clientIp, forbidden, notFound, readJson, str } from '../util';
-import { getCurrentWorkflow, getLanguages, getProfileFieldSettings, getSettings, getTranslationOverrides } from '../services/config';
+import { getCurrentWorkflow, getLanguages, getProfileFieldSettings, getScanPresets, getSettings, getTranslationOverrides } from '../services/config';
 import { mergeProfileSettings } from '../../shared/types';
 import { beginImage, completeImage, finalizeRound, roundState } from '../services/rounds';
 import { MAX_CACHE_OBJECT_BYTES, putCache } from '../services/cache';
@@ -65,6 +65,8 @@ field.get('/bootstrap', async (c) => {
       doneSound: settings.doneSound ?? 'voice',
     },
     driveMode: isDemo(c.env) ? 'demo' : 'google',
+    // Rule sets are read only when a scan step is linked to one (1 row, same request).
+    ...(workflow.steps.some((s) => s.scan?.enabled && s.scan.preset) ? { scanPresets: await getScanPresets(c.env) } : {}),
     cacheEnabled: !!c.env.CACHE,
     serverTime: Date.now(),
   };

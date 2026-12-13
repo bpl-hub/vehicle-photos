@@ -44,6 +44,8 @@ export interface StoredImage {
   parcelCodes?: { barcode: string | null; qr: string | null } | null;
   /** Parcel label: number typed by the operator because nothing could be decoded. */
   manualParcelNo?: string | null;
+  /** Parcel label scanned live before this photo (idea I): this photo is then not read by OCR. */
+  scanned?: { value: string; source: 'scan' | 'manual' } | null;
   status: 'queued' | 'uploading' | 'uploaded' | 'failed' | 'superseded';
   attempts: number;
   error?: string;
@@ -117,6 +119,8 @@ export interface EngineDeps {
   onSetTiming?: (t: SetTiming) => void;
   /** Result of a "Done" press: plays the sound in the app. */
   onFinalizeResult?: (ok: boolean) => void;
+  /** The server found the scanned parcel number on another set (step's duplicate check "server"). */
+  onParcelDuplicate?: (parcelNo: string, otherPublicId: string) => void;
 }
 
 /** Where the time goes, per photo, in ms: ask server → upload to Drive → server acknowledges. */
@@ -287,7 +291,7 @@ export class CaptureEngine {
   }
 
   /** Accept a photo for a step. Returns immediately after it is persisted locally. */
-  async accept(stepId: string, blob: Blob, source: ImageSource, meta: { captureTime?: number | null; exifTime?: string | null; barCode?: string | null; parcelCodes?: { barcode: string | null; qr: string | null } | null; manualParcelNo?: string | null } = {}) {
+  async accept(stepId: string, blob: Blob, source: ImageSource, meta: { captureTime?: number | null; exifTime?: string | null; barCode?: string | null; parcelCodes?: { barcode: string | null; qr: string | null } | null; manualParcelNo?: string | null; scanned?: { value: string; source: 'scan' | 'manual' } | null } = {}) {
     if (this.state.finalize.status === 'pending') return;
     const wf = this.round?.workflow ?? this.latestWorkflow;
     const step = wf.steps.find((s) => s.id === stepId);
@@ -322,6 +326,7 @@ export class CaptureEngine {
       barCode: meta.barCode ?? null,
       parcelCodes: meta.parcelCodes ?? null,
       manualParcelNo: meta.manualParcelNo ?? null,
+      scanned: meta.scanned ?? null,
       status: 'queued',
       attempts: 0,
     };
@@ -626,9 +631,16 @@ export class CaptureEngine {
         const tUploaded = this.now();
         const done = await this.deps.transport.complete(
           begin.image.id,
-          { displayFileId, originalFileId, displayBytes: rendered.display.size, originalBytes: uploads.original ? prepared.original.size : undefined, barCode: img.barCode ?? undefined, parcelCodes: img.parcelCodes ?? undefined, manualParcelNo: img.manualParcelNo ?? undefined },
+          { displayFileId, originalFileId, displayBytes: rendered.display.size, originalBytes: uploads.original ? prepared.original.size : undefined, barCode: img.barCode ?? undefined, parcelCodes: img.parcelCodes ?? undefined, manualParcelNo: img.manualParcelNo ?? undefined, ...(img.scanned ? { scanned: img.scanned } : {}) },
           ctrl.signal,
         );
+        if (done.parcelDuplicate && img.scanned) {
+          try {
+            this.deps.onParcelDuplicate?.(img.scanned.value, done.parcelDuplicate);
+          } catch {
+            /* a notice must never break uploading */
+          }
+        }
         if (!done.active || !this.isActive(localId)) return;
         const tDone = this.now();
         this.photoTimes.set(stepId, {

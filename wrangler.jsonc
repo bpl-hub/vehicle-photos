@@ -43,6 +43,31 @@
   },
   "observability": { "enabled": true },
   "env": {
+    // Test site ("webtest"): its own Worker, D1 and R2, emulated Drive (no Google), demo accounts.
+    // Deployed by .github/workflows/deploy-webtest.yml on every push to the `webtest` branch.
+    "webtest": {
+      "name": "vehicle-photos-webtest",
+      "vars": {
+        "DRIVE_MODE": "demo",
+        "DRIVE_ROOT_FOLDER_ID": "demo-root",
+        "PASSWORD_ITERATIONS": "20000"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "vehicle-photos-webtest",
+          "database_id": "00000000-0000-0000-0000-000000000002",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [{ "binding": "CACHE", "bucket_name": "vehicle-photos-webtest" }],
+      "durable_objects": {
+        "bindings": [{ "name": "OCR_HUB", "class_name": "OcrHub" }]
+      },
+      "migrations": [{ "tag": "v1-ocr-hub", "new_sqlite_classes": ["OcrHub"] }],
+      // Hourly instead of every 15 min: less load on the shared free quota.
+      "triggers": { "crons": ["0 * * * *"] }
+    },
     // `wrangler dev --env demo` — local demo mode.
     "demo": {
       "vars": {

@@ -1,0 +1,50 @@
+name: Deploy webtest (test site)
+# Test site, separate from production: its own Worker (vehicle-photos-webtest), D1 database
+# and R2 bucket, emulated Google Drive (demo mode, labelled "DEMO MODE"), demo accounts.
+# Runs on every push to the `webtest` branch, or by hand ("Run workflow", pick a branch).
+# Never touches the production Worker, database, bucket or Google Drive.
+on:
+  push:
+    branches: [webtest]
+  workflow_dispatch:
+
+concurrency: deploy-webtest
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Prepare the test D1 and R2
+        run: node scripts/ci-prepare-webtest.mjs
+      - name: Build
+        run: npx vite build
+      - name: Apply database migrations (test database)
+        run: npx wrangler d1 migrations apply DB --remote --env webtest
+      - name: Deploy test Worker
+        id: deploy
+        run: |
+          npx wrangler deploy --env webtest | tee deploy.log
+          url=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Summary
+        run: |
+          url="${{ steps.deploy.outputs.url }}"
+          {
+            echo "## 🧪 webtest deployed (${GITHUB_REF_NAME} @ ${GITHUB_SHA::7})"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Field app (phones) | $url/ |"
+            echo "| Admin dashboard | $url/admin/ |"
+            echo ""
+            echo "Demo mode: photos stay in the test site only (no Google Drive). Demo accounts are created on first use."
+          } >> "$GITHUB_STEP_SUMMARY"

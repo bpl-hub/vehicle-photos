@@ -7,6 +7,8 @@ import { STEP_IMAGE_EDGES, stepImageEdge, type OcrKind } from '../../shared/type
 /** Rough JPEG size of a watermarked photo per long edge (q 0.82). */
 const EDGE_MB: Record<number, string> = { 640: '0.1', 800: '0.15', 960: '0.2', 1280: '0.35', 1600: '0.5', 1920: '0.7', 2048: '0.8' };
 import { formatBangkok } from '../../shared/time';
+import { ScanSettings } from './ScanSettings';
+import { DEFAULT_SCAN, sanitizeScan, type ScanRule } from '../../shared/scan';
 
 type Profile = { id: string; name: string; user_count: number; current_version: number | null };
 
@@ -22,6 +24,19 @@ export function WorkflowConfig() {
   const [note, setNote] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [newLang, setNewLang] = useState({ code: '', name: '' });
+  const [scanPresets, setScanPresets] = useState<Record<string, ScanRule[]>>({});
+  useEffect(() => {
+    api<{ presets: Record<string, ScanRule[]> }>('GET', '/api/admin/scan-presets').then((r) => setScanPresets(r.presets), () => undefined);
+  }, []);
+  async function saveScanPresets(next: Record<string, ScanRule[]>) {
+    try {
+      const r = await api<{ presets: Record<string, ScanRule[]> }>('PUT', '/api/admin/scan-presets', { presets: next });
+      setScanPresets(r.presets);
+      setMsg({ ok: true, text: 'บันทึกชุดกฎแล้ว ขั้นตอนที่ผูกกับชุดนี้ใช้กฎใหม่ทันที' });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    }
+  }
 
   async function load(pid = profileId) {
     const [w, i, s, p] = await Promise.all([
@@ -195,6 +210,16 @@ export function WorkflowConfig() {
                         </select>
                       </label>
                     )}
+                    {s.ocr && s.ocrKind === 'parcel' && (
+                      <label className="checkbox scan-toggle">
+                        <input
+                          type="checkbox"
+                          checked={!!s.scan?.enabled}
+                          onChange={(e) => update(i, { scan: { ...(s.scan ? sanitizeScan(s.scan) : DEFAULT_SCAN), enabled: e.target.checked } })}
+                        />{' '}
+                        สแกนโค้ดก่อนถ่าย
+                      </label>
+                    )}
                     <label className="field-inline small">
                       กรอบเล็ง
                       <select className="input input-sm" value={s.guide ?? ''} onChange={(e) => update(i, { guide: (e.target.value || undefined) as WorkflowStep['guide'] })}>
@@ -221,6 +246,9 @@ export function WorkflowConfig() {
                       </select>
                     </label>
                   </div>
+                  {s.ocr && s.ocrKind === 'parcel' && s.scan?.enabled && (
+                    <ScanSettings cfg={s.scan} onChange={(scan) => update(i, { scan })} presets={scanPresets} onSavePresets={saveScanPresets} />
+                  )}
                 </li>
               ))}
             </ol>

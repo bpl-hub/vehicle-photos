@@ -14,6 +14,10 @@ import { usePresence } from '../shared/presence';
 import { applyNewVersion, checkForNewVersion, onNewVersion } from '../shared/appversion';
 import { decodeParcelCodes, decodeSlipBarcode, warmUpParcelReader } from './barcode';
 import { cleanTypedParcelNo, shouldAskParcel } from './parcelcheck';
+import { ScanPanel, type ScanResult } from './ScanPanel';
+import { loadSeen, saveSeen, type SeenEntry } from './scanflow';
+import { effectiveScan, sanitizeScan, scanOn } from '../../shared/scan';
+import { bangkokDate } from '../../shared/time';
 import { playDoneSound, unlockSound } from './sound';
 import { loadSetTimings, saveSetTiming, summarizeTimings } from './timings';
 
@@ -160,8 +164,8 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   const [notice, setNotice] = useState('');
   // Latest sound setting / texts for the engine's "Done" result (the engine lives across reloads).
   const doneSound = boot.settings.doneSound ?? 'voice';
-  const soundRef = useRef({ doneSound, t, lang });
-  soundRef.current = { doneSound, t, lang };
+  const soundRef = useRef({ doneSound, t, lang, setNotice });
+  soundRef.current = { doneSound, t, lang, setNotice };
 
   const engine = useMemo(
     () =>
@@ -182,6 +186,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
             const r = soundRef.current;
             playDoneSound(ok ? 'ok' : 'fail', r.doneSound, r.t(ok ? 'say_saved' : 'say_failed'), r.lang);
           },
+          onParcelDuplicate: (no, id) => soundRef.current.setNotice(soundRef.current.t('scan_server_dup', { no, id })),
         },
         boot.workflow,
       ),
@@ -317,6 +322,29 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   /** Parcel label whose QR / barcode could not be read: the operator chooses what to do. */
   type AcceptMeta = Parameters<CaptureEngine['accept']>[3] & {};
   const [parcelAsk, setParcelAsk] = useState<{ stepId: string; index: number; blob: Blob; source: 'camera' | 'upload'; meta: AcceptMeta; url: string; review: boolean } | null>(null);
+  // Idea I: parcel-label steps with "สแกนโค้ดก่อนถ่าย" show the scan screen first.
+  const scanCfg = useMemo(() => (step && scanOn(step) ? effectiveScan(sanitizeScan(step.scan), boot.scanPresets) : null), [step, boot.scanPresets]);
+  /** The scan screen's answer for the step on screen: a number, or 'skip' (photo + OCR as before). */
+  const [scanDone, setScanDone] = useState<{ stepId: string; result: ScanResult | 'skip' } | null>(null);
+  useEffect(() => setScanDone(null), [step?.id, s.clientRoundId]);
+  const scanning = !!scanCfg && !!step && scanDone?.stepId !== step.id && !locked;
+  const scanned = scanCfg && step && scanDone?.stepId === step.id && scanDone.result !== 'skip' ? scanDone.result : null;
+  // Numbers scanned on this phone today (duplicates + "recent" list); never leaves the phone.
+  const today = bangkokDate(Date.now());
+  const [seen, setSeen] = useState<SeenEntry[]>(() => loadSeen(today));
+  /** This set's own number per step, so rescanning the same label is not a "duplicate". */
+  const ownScans = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!s.clientRoundId) ownScans.current.clear();
+  }, [s.clientRoundId]);
+  function rememberScan(stepId: string, r: ScanResult) {
+    ownScans.current.set(stepId, r.value);
+    setSeen((list) => {
+      const next = [{ v: r.value, src: r.source, at: Date.now() }, ...list.filter((x) => x.v !== r.value)];
+      saveSeen(today, next);
+      return next;
+    });
+  }
   /** Steps already warned in this set: after one retake the photo is accepted without asking again. */
   const warnedSteps = useRef(new Set<string>());
   useEffect(() => {
@@ -327,7 +355,8 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   async function acceptPhoto(blob: Blob, source: 'camera' | 'upload', meta: AcceptMeta, review: boolean) {
     if (!step) return;
     const index = s.stepIndex;
-    if (shouldAskParcel(step, meta.parcelCodes ?? null, warnedSteps.current)) {
+    if (meta.scanned) rememberScan(step.id, meta.scanned);
+    else if (shouldAskParcel(step, meta.parcelCodes ?? null, warnedSteps.current)) {
       warnedSteps.current.add(step.id);
       vibrate([60, 80, 60]);
       setParcelAsk({ stepId: step.id, index, blob, source, meta, url: URL.createObjectURL(blob), review });
@@ -355,7 +384,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
     if (s.flash === 'set_saved') vibrate([40, 60, 40]);
   }, [s.flash]);
 
-  async function takePhoto() {
+  async function takePhoto(scan: ScanResult | null = scanned) {
     if (!step) return;
     if (camera.status !== 'live') {
       cameraInput.current?.click();
@@ -368,10 +397,11 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
       vibrate(30);
       setFlashKey((k) => k + 1);
       // Slip steps: decode the barcode on the phone (fast, exact; skipped where unsupported).
-      const parcelCodes = step.ocr && step.ocrKind === 'parcel' ? await decodeParcelCodes(blob) : null;
+      // A scanned number is already known: no need to read the codes from the photo again.
+      const parcelCodes = step.ocr && step.ocrKind === 'parcel' && !scan ? await decodeParcelCodes(blob) : null;
       const barCode = step.ocrKind !== 'parcel' && (stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document') ? await decodeSlipBarcode(blob) : null;
       // Profiles can turn the photo check off (moves straight on to the next step).
-      await acceptPhoto(blob, 'camera', { captureTime, barCode, parcelCodes }, boot.settings.reviewEachPhoto !== false);
+      await acceptPhoto(blob, 'camera', { captureTime, barCode, parcelCodes, scanned: scan }, boot.settings.reviewEachPhoto !== false);
     } catch {
       cameraInput.current?.click(); // camera hiccup: fall back to the phone's camera app
     } finally {
@@ -396,9 +426,9 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
     const captureTime = source === 'camera' ? Date.now() : null;
     try {
       const exifTime = source === 'upload' ? await readExifTime(file) : null;
-      const parcelCodes = step.ocr && step.ocrKind === 'parcel' ? await decodeParcelCodes(file) : null;
+      const parcelCodes = step.ocr && step.ocrKind === 'parcel' && !scanned ? await decodeParcelCodes(file) : null;
       const barCode = step.ocrKind !== 'parcel' && (stepGuide(step)?.startsWith('slip') || step.ocrKind === 'document') ? await decodeSlipBarcode(file) : null;
-      await acceptPhoto(file, source, { captureTime, exifTime, barCode, parcelCodes }, false);
+      await acceptPhoto(file, source, { captureTime, exifTime, barCode, parcelCodes, scanned }, false);
     } catch (err) {
       setNotice((err as Error).message === 'upload_not_allowed' ? t('upload_not_allowed') : t('error_generic'));
     }
@@ -459,6 +489,50 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
         shutterBusy={shutterBusy}
         viewfinder={
           cameraMode === 'app' && step ? <Viewfinder camera={camera} guide={stepGuide(step)} t={t} flashKey={flashKey} /> : undefined
+        }
+        scanPanel={
+          scanning && scanCfg && step ? (
+            <ScanPanel
+              key={`${step.id}-${s.clientRoundId ?? ''}`}
+              cfg={scanCfg}
+              camera={camera}
+              t={t}
+              flashKey={flashKey}
+              shutterBusy={shutterBusy}
+              disabled={s.finalize.status === 'pending'}
+              isDuplicate={(v) => v !== ownScans.current.get(step.id) && seen.some((x) => x.v === v)}
+              recent={seen}
+              onUndo={(i) =>
+                setSeen((list) => {
+                  const next = list.filter((_, j) => j !== i);
+                  saveSeen(today, next);
+                  return next;
+                })
+              }
+              onAccepted={(r) => setScanDone({ stepId: step.id, result: r })}
+              onTake={(r) => {
+                setScanDone({ stepId: step.id, result: r });
+                void takePhoto(r);
+              }}
+              onSkip={() => setScanDone({ stepId: step.id, result: 'skip' })}
+            />
+          ) : undefined
+        }
+        stepNote={
+          scanCfg && step && scanDone?.stepId === step.id ? (
+            <div className={`sc-say ${scanned ? 'sc-say-ok' : 'sc-say-warn'} sc-scanned`} role="status">
+              {scanned ? (
+                <span>
+                  <span className="mono">✓ {scanned.value}</span> <small>{t('scan_no_ocr')}</small>
+                </span>
+              ) : (
+                <span>{t('scan_skipped')}</span>
+              )}
+              <button type="button" className="btn btn-sm" onClick={() => setScanDone(null)}>
+                ↺ {t('scan_rescan')}
+              </button>
+            </div>
+          ) : undefined
         }
         onNativeCamera={cameraMode === 'app' ? () => cameraInput.current?.click() : undefined}
         onUpload={() => fileInput.current?.click()}
