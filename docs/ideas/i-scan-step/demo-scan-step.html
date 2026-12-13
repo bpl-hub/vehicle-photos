@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตัวอย่างขั้นตอนสแกน QR/บาร์โค้ด</title>
+<style>
+:root{color-scheme:light;--maroon:#8b1a1a;--maroon-d:#6e1212;--cream:#f6efe6;--card:#fffdf9;--line:#e4d8c8;--ink:#2a1c14;--mute:#8a7868;--ok:#1d7a3a;--bad:#b3261e;--warn:#a86a00}
+*{box-sizing:border-box}
+body{margin:0;background:var(--cream);color:var(--ink);font:15px/1.5 "Noto Sans Thai","Sarabun",system-ui,sans-serif}
+.wrap{max-width:1200px;margin:0 auto;padding:24px 20px 60px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+@media(max-width:920px){.wrap{grid-template-columns:1fr}}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--mute);font-size:13px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 3px rgba(80,40,20,.06);margin-bottom:16px}
+.step-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.num{font-weight:700;font-size:18px}
+.tag{font:12px ui-monospace,monospace;color:var(--mute)}
+.badge{margin-left:auto;background:#f4e3e1;color:var(--maroon);border-radius:999px;font-size:12px;padding:2px 10px;font-weight:600}
+label.f{display:block;font-size:12px;color:var(--mute);margin:0 0 4px}
+input[type=text],input[type=number],select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fff;font:inherit;color:var(--ink)}
+input:focus,select:focus{outline:2px solid #d9a5a0;border-color:var(--maroon)}
+.row{display:grid;gap:12px;margin-bottom:12px}
+.r2{grid-template-columns:1fr 1fr}.r3{grid-template-columns:1fr 1fr 1fr}.r4{grid-template-columns:1fr 1fr 1fr 1fr}
+@media(max-width:620px){.r2,.r3,.r4{grid-template-columns:1fr}}
+.sec{margin:20px 0 10px;padding-top:14px;border-top:1px dashed var(--line);font-weight:700;color:var(--maroon);font-size:14px}
+.chk{display:inline-flex;align-items:center;gap:7px;margin:0 16px 8px 0;cursor:pointer}
+.chk input{width:17px;height:17px;accent-color:var(--maroon)}
+.hint{font-size:12px;color:var(--mute);margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{color:var(--ink);border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 11px;font-size:12.5px;cursor:pointer;font-family:ui-monospace,monospace}
+.chip:hover{border-color:var(--maroon)}
+.summary{background:#fbf3ee;border:1px solid #ecd5c8;border-radius:10px;padding:10px 12px;font-size:13px}
+.summary code,code.c{font:12.5px ui-monospace,monospace;background:#fff;border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.result{margin-top:10px;padding:10px 12px;border-radius:10px;font-size:14px;border:1px solid}
+.result.ok{background:#e9f6ed;border-color:#b6dfc2;color:var(--ok)}
+.result.bad{background:#fcecea;border-color:#efc3bf;color:var(--bad)}
+.result ul{margin:6px 0 0;padding-left:18px;font-size:13px}
+.btn{color:var(--ink);border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;font:inherit;font-weight:600;cursor:pointer}
+.btn:hover{border-color:var(--maroon)}
+.btn.main{background:var(--maroon);color:#fff;border-color:var(--maroon-d)}
+.btn.sm{padding:4px 10px;font-size:13px}
+.btn.danger{color:var(--bad)}
+.btn[disabled]{opacity:.45;cursor:default}
+/* rules */
+.rule{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:#fff}
+.rule-h{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.rule-h input{flex:1}
+.rule-h select{width:auto}
+.pill{font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:#e9f6ed;color:var(--ok)}
+.presetbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#fbf3ee;border:1px solid #ecd5c8;border-radius:12px;padding:10px 12px;margin-bottom:14px}
+.presetbar select{width:auto;min-width:200px}
+.presetbar input[type=text]{width:180px}
+.linkbar{font-size:13px;margin:-6px 0 12px;color:var(--warn)}
+.infobox{background:#f3f7fb;border:1px solid #cfdcec;border-radius:10px;padding:10px 12px;font-size:13px;margin:6px 0 12px}
+.infobox b{color:#23466e}
+.opt{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px;background:#fff}
+/* phone */
+.phone{position:sticky;top:16px;background:#2a1612;border-radius:34px;padding:10px;box-shadow:0 10px 30px rgba(60,20,10,.3)}
+.screen{position:relative;background:var(--cream);border-radius:26px;overflow:hidden;min-height:600px;display:flex;flex-direction:column}
+.ph-top{background:var(--maroon);color:#fff;padding:12px 14px;font-weight:700;display:flex;justify-content:space-between}
+.ph-top small{background:#2f8f4e;border-radius:99px;padding:1px 9px;font-size:11px}
+.ph-body{padding:14px;flex:1;display:flex;flex-direction:column;gap:10px}
+.ph-prog{height:5px;background:#eadccf;border-radius:9px}.ph-prog i{display:block;height:100%;width:25%;background:var(--maroon);border-radius:9px}
+.ph-title{font-size:24px;font-weight:700;line-height:1.2}
+.viewfinder{position:relative;flex:1;min-height:170px;background:#1c1411;border-radius:14px;display:grid;place-items:center;color:#cbb;overflow:hidden}
+.viewfinder .frame{width:62%;aspect-ratio:1.7;border:2px solid #fff8;border-radius:12px;position:relative}
+.viewfinder .frame:after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:#ff4d4d;animation:sc 1.6s ease-in-out infinite alternate}
+@keyframes sc{from{top:12%}to{top:88%}}
+.viewfinder.done .frame:after,.viewfinder.fail .frame:after{display:none}
+.viewfinder.done{background:#14301e}
+.viewfinder.fail{background:#341612}
+.vf-msg{position:absolute;bottom:8px;left:10px;right:10px;text-align:center;font-size:13px;color:#fff}
+.say{border-radius:10px;padding:9px 12px;font-size:14px;text-align:center;border:1px solid}
+.say.ok{background:#e9f6ed;border-color:#b6dfc2;color:var(--ok);font:600 15px ui-monospace,monospace}
+.say.bad{background:#fcecea;border-color:#efc3bf;color:var(--bad)}
+.say.warn{background:#fff4e0;border-color:#f0d49c;color:var(--warn)}
+.say small{display:block;font-weight:400;opacity:.85;margin-top:2px}
+.manual{display:none;gap:6px;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px}
+.manual.on{display:flex}
+.manual input{font:600 16px ui-monospace,monospace;text-transform:uppercase}
+.manual .err{font-size:12.5px;color:var(--bad);min-height:1em}
+.pbtn{color:var(--ink);border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 12px;font:inherit;font-weight:600;cursor:pointer;width:100%}
+.pbtn.main{background:var(--maroon);color:#fff;border-color:var(--maroon-d);padding:14px;font-size:17px}
+.pbtn[disabled]{opacity:.45;cursor:default}
+.modal{position:absolute;inset:0;background:rgba(30,10,5,.55);display:none;align-items:center;justify-content:center;padding:24px;z-index:5}
+.modal.on{display:flex}
+.modal .box{background:#fff;border-radius:16px;padding:18px;text-align:center;width:100%}
+.modal .box b{display:block;font-size:17px;color:var(--bad);margin-bottom:6px}
+.note{font-size:12px;color:var(--mute);text-align:center;margin-top:10px}
+.sim{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.viewfinder .frame{--fc:#ffffffaa;border-color:var(--fc);overflow:hidden}
+.viewfinder.fc.done .frame{--fc:#4ade80}
+.viewfinder.fc.fail .frame{--fc:#ff5a4d;animation:blink .35s 3}
+@keyframes blink{50%{opacity:.25}}
+.viewfinder.fs-round .frame{border-radius:42px}
+.viewfinder.fs-corner .frame{border-color:transparent;background:linear-gradient(var(--fc),var(--fc)) top left/26px 3px no-repeat,linear-gradient(var(--fc),var(--fc)) top left/3px 26px no-repeat,linear-gradient(var(--fc),var(--fc)) top right/26px 3px no-repeat,linear-gradient(var(--fc),var(--fc)) top right/3px 26px no-repeat,linear-gradient(var(--fc),var(--fc)) bottom left/26px 3px no-repeat,linear-gradient(var(--fc),var(--fc)) bottom left/3px 26px no-repeat,linear-gradient(var(--fc),var(--fc)) bottom right/26px 3px no-repeat,linear-gradient(var(--fc),var(--fc)) bottom right/3px 26px no-repeat}
+.viewfinder.ls-green .frame:after{background:#4ade80;box-shadow:0 0 10px #4ade80}
+.viewfinder.ls-pulse .frame:after{top:50%;animation:pul 1s ease-in-out infinite alternate}
+@keyframes pul{from{opacity:.2}to{opacity:1}}
+.viewfinder.ls-sweep .frame:after{left:0;right:0;height:45%;top:0;background:linear-gradient(transparent,rgba(74,222,128,.5));animation:swp 1.8s linear infinite}
+@keyframes swp{from{top:-45%}to{top:100%}}
+.viewfinder.ls-none .frame:after{display:none}
+.vtools{position:absolute;top:8px;right:8px;display:flex;gap:6px;z-index:2}
+.vtools button{width:38px;height:38px;border-radius:50%;border:1px solid #fff5;background:#0008;color:#fff;font:700 13px sans-serif;cursor:pointer}
+.vtools button.on{background:#f5c542;color:#222;border-color:#f5c542}
+.mascot{position:absolute;top:8px;left:10px;font-size:34px;line-height:1;animation:bob 1.6s ease-in-out infinite alternate;z-index:2}
+@keyframes bob{to{transform:translateY(-6px) rotate(-6deg)}}
+.viewfinder.torch:not(.done):not(.fail){background:#3d3027}
+.recent{display:none;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:13px}
+.recent.on{display:block}
+.recent .rh{display:flex;justify-content:space-between;font-weight:700;margin-bottom:4px}
+.recent .ri{display:flex;justify-content:space-between;align-items:center;font:12.5px ui-monospace,monospace;padding:3px 0;border-top:1px dashed var(--line)}
+.recent .ri button{border:1px solid var(--line);background:#fff;color:var(--bad);border-radius:8px;padding:1px 8px;cursor:pointer;font-size:12px}
+.recent .tag{font:11px sans-serif;background:#f4e3e1;color:var(--maroon);border-radius:99px;padding:0 7px;margin-left:6px}
+.mascot.m-ok{animation:jump .45s ease-out 2}
+.mascot.m-fail{animation:shake .25s linear 4}
+@keyframes jump{50%{transform:translateY(-14px) scale(1.12)}}
+@keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+@media(prefers-reduced-motion:reduce){.viewfinder .frame:after,.mascot{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<main>
+  <h1>ขั้นตอนการถ่ายและภาษา · INBOUD</h1>
+  <div class="sub">ตัวอย่าง (mock) หน้าตั้งค่าขั้นตอน "สแกน QR/บาร์โค้ด" เพิ่มกฎได้หลายข้อ บันทึกเป็นชุดกฎ และตั้งค่าตอนสแกนไม่ติดได้ ทุกอย่างทดสอบได้ในหน้านี้ แต่ยังไม่ได้ต่อกับระบบจริง ไม่มีการเปิดกล้องจริง</div>
+
+  <div class="card">
+    <div class="step-head"><span class="num">01</span><span class="tag">step_scan</span><span class="badge">สแกนโค้ด</span></div>
+
+    <div class="row r2">
+      <div><label class="f">ชื่อขั้นตอน · ไทย</label><input type="text" id="nameTh" value="สแกนเลขพัสดุ"></div>
+      <div><label class="f">ชื่อขั้นตอน · English</label><input type="text" id="nameEn" value="Scan parcel code"></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="required" checked> บังคับ</label>
+
+    <div class="sec">ชุดกฎ (บันทึกและเรียกใช้ซ้ำได้)</div>
+    <div class="presetbar">
+      <span style="font-size:13px;color:var(--mute)">เรียกใช้ชุดกฎ</span>
+      <select id="presetSel"></select>
+      <button class="btn sm" id="presetLoadLink" title="ผูกกับชุดนี้ แก้ชุดที่เดียว ทุกขั้นตอนที่ใช้ชุดนี้เปลี่ยนตาม">ใช้แบบผูกกับชุด</button>
+      <button class="btn sm" id="presetLoadCopy" title="คัดลอกค่ามาแก้ได้อิสระ ไม่กระทบที่อื่น">คัดลอกมาแก้เอง</button>
+      <button class="btn sm danger" id="presetDel">ลบชุด</button>
+      <span style="flex-basis:100%"></span>
+      <input type="text" id="presetName" placeholder="ตั้งชื่อชุดกฎนี้ เช่น พัสดุขาเข้า">
+      <button class="btn sm main" id="presetSave">บันทึกการตั้งค่าเป็นชุดใหม่</button>
+    </div>
+    <div class="linkbar" id="linkbar"></div>
+
+    <div class="sec" style="margin-top:6px;border-top:0;padding-top:0">1) อ่านโค้ดชนิดไหน</div>
+    <label class="chk"><input type="checkbox" class="ct" value="code128" checked> บาร์โค้ด Code128</label>
+    <label class="chk"><input type="checkbox" class="ct" value="qr"> QR code</label>
+    <label class="chk"><input type="checkbox" class="ct" value="ean"> EAN/UPC</label>
+    <label class="chk"><input type="checkbox" class="ct" value="code39"> Code39</label>
+
+    <div class="sec">2) กฎล็อกรูปแบบ</div>
+    <div class="hint" style="margin:-4px 0 10px">สแกนติดเมื่อ <b>ตรงกับกฎอย่างน้อย 1 ข้อ</b> อะไรที่ไม่ตรงกฎไหนเลย ถือว่าสแกนผิดทันที ถ้าไม่มีกฎเลย จะรับทุกค่า</div>
+    <div id="rules"></div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <button class="btn" id="addAllow">+ เพิ่มกฎ</button>
+    </div>
+    <div class="row r2">
+      <div>
+        <label class="f">ก่อนตรวจ</label>
+        <label class="chk"><input type="checkbox" id="trim" checked> ตัดช่องว่างหัวท้าย</label>
+        <label class="chk"><input type="checkbox" id="upper" checked> แปลงเป็นตัวพิมพ์ใหญ่</label>
+      </div>
+    </div>
+
+    <div class="sec">3) เมื่อสแกนติด</div>
+    <div class="row r2">
+      <div>
+        <label class="f">เลขที่สแกนได้ไปลงช่อง</label>
+        <select id="field"><option>เลขพัสดุ (tracking_no)</option><option>เลขอ้างอิงออเดอร์</option><option>ช่องกำหนดเอง…</option></select>
+      </div>
+    </div>
+    <label class="chk"><input type="checkbox" id="showNo" checked> แสดงเลขที่สแกนได้ให้หน้างานเห็น</label>
+    <label class="chk"><input type="checkbox" id="okBeep" checked> เสียงบี๊บ/สั่น</label>
+    <label class="chk"><input type="checkbox" id="auto" checked> ไปขั้นถัดไป (ถ่ายรูป) อัตโนมัติ</label>
+    <div class="row r3" style="margin-top:6px">
+      <div><label class="f">หน่วงก่อนไปต่อ (มิลลิวินาที)</label><input type="number" id="delay" value="800" min="0" step="100"></div>
+    </div>
+
+    <div class="sec">3.1) ข้ามสแกน และ OCR</div>
+    <label class="chk"><input type="checkbox" id="skipOn" checked> มีปุ่ม "ข้ามสแกน ไปถ่ายรูปเลย"</label>
+    <div class="row r2">
+      <div>
+        <label class="f">ปุ่มข้ามขึ้นเมื่อไร</label>
+        <select id="skipShow"><option value="always" selected>แสดงตลอด</option><option value="afterfail">แสดงหลังสแกนไม่ติด/สแกนผิดแล้วเท่านั้น</option></select>
+      </div>
+    </div>
+    <div class="infobox"><b>OCR ทำงานอย่างไร:</b><br>• <b>สแกนติด</b> (หรือกรอกเองแล้วผ่านกฎ) = ได้เลขแล้ว <b>ไม่ใช้ OCR</b> อ่านเลขจากรูปนี้<br>• <b>ข้ามสแกน</b> = ถ่ายรูปตามปกติ และ <b>รูปนี้ใช้ OCR อ่านแบบเดิม</b> (ตามค่า "อ่านข้อความในรูป (OCR)" ของขั้นตอนถ่ายรูปที่ตั้งไว้เดิม)</div>
+    <label class="chk"><input type="checkbox" id="srcFlag" checked> บันทึกที่มาของเลข (สแกน / กรอกเอง / OCR) ไว้ในข้อมูล</label>
+
+    <div class="sec">4) เลขซ้ำ</div>
+    <div class="row r2">
+      <div>
+        <label class="f">ตรวจเลขซ้ำแบบไหน</label>
+        <select id="dupScope">
+          <option value="device" selected>ในเครื่องนี้/รอบงานนี้ (เร็วที่สุด ไม่ใช้เน็ต)</option>
+          <option value="server-bg">ตรวจกับเซิร์ฟเวอร์ตอนอัปโหลด (ไม่หน่วงการสแกน)</option>
+          <option value="both">ทั้งสองแบบ</option>
+          <option value="none">ไม่ตรวจ</option>
+        </select>
+      </div>
+      <div>
+        <label class="f">ถ้าเจอเลขซ้ำ</label>
+        <select id="dupAct"><option value="warn" selected>เตือน ให้เลือกไปต่อหรือสแกนใหม่</option><option value="block">ไม่ให้ไปต่อ</option></select>
+      </div>
+    </div>
+    <div class="infobox"><b>ความเร็ว/โควต้า:</b> การตรวจ "ในเครื่อง" เป็นการเทียบกับรายการที่อยู่ในหน่วยความจำของมือถืออยู่แล้ว เสร็จในเสี้ยววินาที ไม่ใช้เน็ตและไม่กินโควต้า ส่วนการตรวจกับเซิร์ฟเวอร์จะทำเบื้องหลังตอนอัปโหลด หน้างานไม่ต้องรอ แล้วค่อยแจ้งเตือนทีหลังถ้าซ้ำ แนะนำ 2 แบบนี้ ไม่แนะนำให้ถามเซิร์ฟเวอร์ทุกครั้งที่สแกน ยกเว้นต้องกันซ้ำข้ามเครื่องแบบทันที (ปริมาณที่กินโควต้าขึ้นกับระบบหลังบ้านจริง ยังไม่ได้ตรวจสอบ)</div>
+
+    <div class="sec">5) เมื่อสแกนไม่ติด</div>
+    <div class="infobox"><b>เคสหลักคือ "สแกนผิดรูปแบบ"</b> กล้องอ่านโค้ดได้ แต่ไปโดนโค้ดอื่นที่ไม่ตรงกฎในข้อ 2 (เช่น เลข Order หรือ QR คัดแยก) ระบบจะไม่นับว่าสแกนติด แจ้งเตือน แล้วให้สแกนต่อ ส่วน "กล้องอ่านโค้ดไม่ได้เลย" เป็นเคสรอง</div>
+    <div class="row r3">
+      <div><label class="f">สแกนผิดติดกันกี่ครั้งถึงเปิดช่องกรอกเองให้</label><input type="number" id="wrongN" value="3" min="0"><div class="hint">0 = ไม่เปิดให้เอง</div></div>
+      <div><label class="f">ไม่แจ้งซ้ำค่าเดิมภายใน (วินาที)</label><input type="number" id="cool" value="2" min="0"><div class="hint">กล้องอ่านโค้ดเดิมซ้ำๆ จะได้ไม่ร้องรัว</div></div>
+      <div><label class="f">&nbsp;</label><label class="chk"><input type="checkbox" id="showWrong" checked> แสดงค่าที่อ่านได้ให้หน้างานดู</label></div>
+    </div>
+    <div class="row r2">
+      <div>
+        <label class="f">เคสรอง: กล้องอ่านโค้ดไม่ได้เลยนาน (วินาที) ถึงจะเตือน</label>
+        <input type="number" id="timeout" value="8" min="1">
+      </div>
+      <div>
+        <label class="f">รูปแบบการแจ้งเตือน</label>
+        <select id="failDisp"><option value="banner" selected>แถบข้อความ (ไม่บังกล้อง สแกนต่อได้)</option><option value="popup">หน้าต่างเด้งกลางจอ (ต้องกดตกลง)</option></select>
+      </div>
+    </div>
+    <div class="row r2">
+      <div>
+        <label class="f">ข้อความ (เคสรอง): กล้องอ่านโค้ดไม่ได้เลย</label>
+        <input type="text" id="msgRead" value="อ่านโค้ดไม่ได้ ลองขยับกล้องหรือเปิดไฟ">
+      </div>
+      <div>
+        <label class="f">ข้อความ (เคสหลัก): สแกนผิดรูปแบบ ไปโดนโค้ดอื่น</label>
+        <input type="text" id="msgRule" value="นี่ไม่ใช่เลขพัสดุ สแกนบาร์โค้ดที่ถูกต้อง">
+      </div>
+    </div>
+    <div class="row r3">
+      <div>
+        <label class="f">เสียงเตือน</label>
+        <select id="failSound">
+          <option value="buzz" selected>ทุ้มสั้น (บัซเซอร์)</option>
+          <option value="double">บี๊บคู่</option>
+          <option value="descend">เสียงลง</option>
+          <option value="none">ไม่มีเสียง</option>
+        </select>
+      </div>
+      <div><label class="f">&nbsp;</label><button class="btn" id="tryFail" style="width:100%">▶ ลองฟังเสียง</button></div>
+      <div><label class="f">&nbsp;</label><label class="chk"><input type="checkbox" id="failVib" checked> สั่น (ถ้าเครื่องรองรับ)</label></div>
+    </div>
+
+    <div class="opt">
+      <label class="chk"><input type="checkbox" id="manualOn" checked> <b>เปิดให้กรอกเลขเอง</b> เมื่อสแกนไม่ติด</label>
+      <div class="row r2" style="margin-top:6px">
+        <div>
+          <label class="f">ช่องกรอกเองขึ้นเมื่อไร</label>
+          <select id="manualShow">
+            <option value="button" selected>มีปุ่ม "พิมพ์เลขเอง" ให้กดเสมอ</option>
+            <option value="auto">เปิดช่องกรอกให้อัตโนมัติเมื่อสแกนไม่ติด</option>
+            <option value="always">มีช่องกรอกอยู่ใต้กล้องตลอด</option>
+          </select>
+        </div>
+        <div>
+          <label class="f">ตรวจเลขที่กรอก</label>
+          <select id="manualRules"><option value="same" selected>ใช้กฎชุดเดียวกับการสแกน</option><option value="none">ไม่ตรวจกฎ (รับทุกค่า)</option></select>
+        </div>
+      </div>
+      <label class="chk"><input type="checkbox" id="manualTwice"> ให้กรอก 2 ครั้งเพื่อยืนยัน (กันพิมพ์ผิด)</label>
+      <label class="chk"><input type="checkbox" id="manualFlag" checked> ติดเครื่องหมาย "กรอกเอง" ในข้อมูลที่บันทึก</label>
+      <div class="hint">ถ้าเปิดตรวจกฎ ช่องกรอกจะแปลงเป็นตัวพิมพ์ใหญ่และตรวจเลขนำ/ความยาวทันทีเหมือนตอนสแกน จึงพิมพ์ผิดรูปแบบไม่ได้</div>
+    </div>
+
+    <div class="sec">6) ตัวช่วยบนหน้าสแกน</div>
+    <label class="chk"><input type="checkbox" id="torchZoom" checked> ปุ่มไฟฉายและซูม (1x/2x)</label>
+    <label class="chk"><input type="checkbox" id="frameColor" checked> กรอบเล็งเปลี่ยนสีตามผล (ขาว → เขียว/แดง)</label>
+    <label class="chk"><input type="checkbox" id="counterOn" checked> ตัวนับและรายการล่าสุด (ย้อนกลับได้)</label>
+
+    <div class="sec">7) หน้าตา (ตกแต่งเท่านั้น ไม่มีผลกับการอ่านโค้ด)</div>
+    <div class="row r3">
+      <div><label class="f">เส้นสแกน</label><select id="lineStyle"><option value="red" selected>เส้นแดงวิ่ง</option><option value="green">เส้นเขียวเรืองแสง</option><option value="pulse">เส้นกะพริบกลางกรอบ</option><option value="sweep">แถบไล่สีวิ่งลง</option><option value="none">ไม่มีเส้น</option></select></div>
+      <div><label class="f">รูปแบบกรอบเล็ง</label><select id="frameStyle"><option value="box">กรอบเต็ม</option><option value="corner" selected>มุม 4 ด้าน</option><option value="round">กรอบมน</option></select></div>
+      <div><label class="f">ตัวการ์ตูนในจอ</label><select id="setMascot"><option value="">ไม่มี</option><option value="fox" selected>🦊 จิ้งจอก (หน้าเปลี่ยนตามผลสแกน)</option><option value="cat">😺 แมว (หน้าเปลี่ยนตามผลสแกน)</option><option value="robot">🤖 หุ่นยนต์ (กระโดด/ส่ายหัว)</option><option value="box">📦 กล่องพัสดุ (กระโดด/ส่ายหัว)</option><option value="elephant">🐘 ช้าง (กระโดด/ส่ายหัว)</option></select></div>
+    </div>
+    <div class="hint">ตัวการ์ตูนตรงนี้เป็นตัวอย่าง (จิ้งจอกเป็น SVG ที่วาดเอง) ในระบบจริงควรให้อัปโหลดรูปตัวละคร 3 อารมณ์ (ปกติ/ยิ้ม/โกรธ) ของบริษัทเอง</div>
+  </div>
+
+  <div class="card">
+    <div class="step-head"><b>สรุปกฎ และ ทดสอบ</b></div>
+    <div class="summary" id="summary"></div>
+    <label class="f" style="margin-top:12px">ลองพิมพ์ค่าที่ "สแกนได้" (จะจำลองบนจอมือถือด้วย)</label>
+    <input type="text" id="test" placeholder="เช่น TH01234AB5CD4F" style="font-family:ui-monospace,monospace">
+    <div class="chips" id="samples"></div>
+    <div id="result"></div>
+    <div class="sim">
+      <button class="btn sm" id="simUnread">จำลอง: กล้องอ่านโค้ดไม่ได้ (เกินเวลา)</button>
+      <button class="btn sm" id="simReset">รีเซ็ตจอมือถือ</button>
+    </div>
+  </div>
+</main>
+
+<aside>
+  <div class="phone"><div class="screen">
+    <div class="ph-top"><span>ถ่ายรูปรถ</span><small>ออนไลน์</small></div>
+    <div class="ph-body">
+      <div class="ph-prog"><i></i></div>
+      <div class="ph-title" id="phTitle">สแกนเลขพัสดุ</div>
+      <div class="viewfinder" id="vf"><div class="mascot" id="mascotEl"></div><div class="vtools" id="vtools"><button id="torchBtn" title="ไฟฉาย">🔦</button><button id="zoomBtn" title="ซูม">1x</button></div><div class="frame"></div><div class="vf-msg" id="vfMsg">เล็งกล้องไปที่บาร์โค้ด</div></div>
+      <div id="phOut"></div>
+      <div class="manual" id="manualBox">
+        <label class="f" style="margin:0">พิมพ์เลขพัสดุเอง</label>
+        <input type="text" id="mIn" placeholder="เช่น TH01234AB5CD4F" autocomplete="off">
+        <input type="text" id="mIn2" placeholder="พิมพ์ซ้ำอีกครั้งเพื่อยืนยัน" autocomplete="off" style="display:none">
+        <div class="err" id="mErr"></div>
+        <button class="pbtn" id="mOk">ยืนยันเลขที่พิมพ์</button>
+      </div>
+      <button class="pbtn main" id="phPhoto" disabled>ถ่ายรูป</button>
+      <button class="pbtn" id="phManualBtn">พิมพ์เลขเอง</button>
+      <button class="pbtn" id="phSkip">ข้ามสแกน ไปถ่ายรูปเลย</button>
+      <div class="recent" id="recent"></div>
+    </div>
+    <div class="modal" id="modal"><div class="box"><b id="modalTitle">สแกนไม่ติด</b><div id="modalMsg" style="margin-bottom:12px"></div><button class="pbtn main" id="modalOk" style="padding:10px;font-size:15px">ตกลง</button></div></div>
+  </div></div>
+  <div class="note">จอนี้จำลองสิ่งที่หน้างานเห็นตามค่าที่ตั้งทางซ้าย</div>
+</aside>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const CS={upnum:['[A-Z0-9]','ตัวพิมพ์ใหญ่หรือตัวเลขเท่านั้น','A-Z และ 0-9'],num:['[0-9]','ตัวเลขเท่านั้น','ตัวเลขล้วน'],alpha:['[A-Za-z]','ตัวอักษรเท่านั้น','ตัวอักษรล้วน'],any:['.','','อะไรก็ได้']};
+let uid=0;
+const newRule=o=>Object.assign({id:++uid,name:'',mode:'simple',prefixes:'',suffix:'',min:0,max:0,charset:'any',regex:''},o);
+let rules=[
+  newRule({name:'พัสดุ Flash',prefixes:'TH',min:14,max:14,charset:'upnum'}),
+  newRule({name:'กฎที่ 2 (ตัวอย่าง)',prefixes:'FL',min:12,max:16,charset:'upnum'})
+];
+let linked=null, dirty=false;
+const seen=new Set();
+let wrongCount=0,lastWrong='',lastWrongT=0,pending=null,failedOnce=false;
+
+/* ---------- presets (mock: localStorage; ระบบจริงต้องเก็บในฐานข้อมูล) ---------- */
+const BUILTIN={'พัสดุ Flash (TH 14 ตัว)':[{name:'พัสดุ Flash',prefixes:'TH',min:14,max:14,charset:'upnum'}]};
+function loadStore(){try{return JSON.parse(localStorage.getItem('scanPresetsV2')||'{}')}catch(e){return {}}}
+function saveStore(o){try{localStorage.setItem('scanPresetsV2',JSON.stringify(o))}catch(e){}}
+let memStore={};
+function allPresets(){return Object.assign({},BUILTIN,loadStore(),memStore)}
+function refreshPresetSel(sel){
+  const p=allPresets(), cur=sel||$('presetSel').value;
+  $('presetSel').innerHTML='<option value="">— เลือกชุดกฎ —</option>'+Object.keys(p).map(k=>'<option'+(k===cur?' selected':'')+'>'+esc(k)+'</option>').join('');
+}
+function applyPreset(name){
+  const p=allPresets()[name]; if(!p) return;
+  rules=p.map(r=>newRule(r)); renderRules(); update();
+}
+function barText(){
+  if(linked) $('linkbar').innerHTML='🔗 ผูกกับชุดกฎ <b>'+esc(linked)+'</b> '+(dirty?'· <b>มีการแก้ไขที่ยังไม่บันทึก</b> และถ้าบันทึกทับ จะมีผลกับทุกขั้นตอนที่ใช้ชุดนี้ <button class="btn sm" id="ovr">บันทึกทับชุดนี้</button> <button class="btn sm" id="unlink">แยกเป็นสำเนา</button>':'· แก้ที่ชุดนี้ที่เดียว ทุกขั้นตอนที่ผูกไว้เปลี่ยนตาม');
+  else $('linkbar').textContent='ใช้ค่าของขั้นตอนนี้เอง (ไม่ผูกกับชุดไหน)';
+  const o=$('ovr'),u=$('unlink');
+  if(o)o.onclick=()=>{const n=linked;const s=loadStore();s[n]=rules.map(({id,...r})=>r);saveStore(s);memStore[n]=s[n];dirty=false;barText()};
+  if(u)u.onclick=()=>{linked=null;dirty=false;barText()};
+}
+$('presetLoadLink').onclick=()=>{const n=$('presetSel').value;if(!n)return;applyPreset(n);linked=n;dirty=false;barText()};
+$('presetLoadCopy').onclick=()=>{const n=$('presetSel').value;if(!n)return;applyPreset(n);linked=null;dirty=false;barText()};
+$('presetDel').onclick=()=>{const n=$('presetSel').value;if(!n||BUILTIN[n])return;const s=loadStore();delete s[n];saveStore(s);delete memStore[n];if(linked===n)linked=null;refreshPresetSel('');barText()};
+$('presetSave').onclick=()=>{
+  const n=$('presetName').value.trim(); if(!n) {$('presetName').focus();return;}
+  const data=rules.map(({id,...r})=>r), s=loadStore(); s[n]=data; saveStore(s); memStore[n]=data;
+  $('presetName').value=''; refreshPresetSel(n); linked=n; dirty=false; barText();
+};
+
+/* ---------- rules editor ---------- */
+function renderRules(){
+  $('rules').innerHTML=rules.map(r=>`
+  <div class="rule" data-id="${r.id}">
+    <div class="rule-h">
+      <span class="pill">กฎ</span>
+      <input type="text" data-k="name" value="${esc(r.name)}" placeholder="ชื่อกฎ (ไว้ดูเอง)">
+      <select data-k="mode"><option value="simple"${r.mode==='simple'?' selected':''}>ตั้งแบบง่าย</option><option value="regex"${r.mode==='regex'?' selected':''}>Regex</option></select>
+      <button class="btn sm danger" data-del="${r.id}">ลบ</button>
+    </div>
+    ${r.mode==='regex'?`
+    <input type="text" data-k="regex" value="${esc(r.regex)}" placeholder="เช่น ^TH[0-9A-Z]{12}$" style="font-family:ui-monospace,monospace">`:`
+    <div class="row r4" style="margin-bottom:0">
+      <div><label class="f">เลขนำหน้า (คั่นหลายค่าด้วย ,)</label><input type="text" data-k="prefixes" value="${esc(r.prefixes)}" placeholder="เช่น TH หรือ TH,FL"></div>
+      <div><label class="f">ลงท้ายด้วย</label><input type="text" data-k="suffix" value="${esc(r.suffix)}"></div>
+      <div><label class="f">ยาวรวม ต่ำสุด–สูงสุด</label><div style="display:flex;gap:6px"><input type="number" data-k="min" value="${r.min||''}" min="0" placeholder="0"><input type="number" data-k="max" value="${r.max||''}" min="0" placeholder="∞"></div></div>
+      <div><label class="f">ตัวอักษรหลังเลขนำ</label><select data-k="charset">${Object.keys(CS).map(k=>`<option value="${k}"${r.charset===k?' selected':''}>${CS[k][2]}</option>`).join('')}</select></div>
+    </div>`}
+  </div>`).join('')||'<div class="hint">ยังไม่มีกฎ จะรับทุกค่าที่สแกนได้</div>';
+}
+$('rules').addEventListener('input',e=>{
+  const row=e.target.closest('.rule'); if(!row||!e.target.dataset.k) return;
+  const r=rules.find(x=>x.id==row.dataset.id), k=e.target.dataset.k;
+  r[k]=(k==='min'||k==='max')?(+e.target.value||0):e.target.value;
+  if(k==='mode') renderRules();
+  markDirty(); update();
+});
+$('rules').addEventListener('click',e=>{
+  const id=e.target.dataset.del; if(!id) return;
+  rules=rules.filter(r=>r.id!=id); renderRules(); markDirty(); update();
+});
+$('addAllow').onclick=()=>{rules.push(newRule({name:'กฎที่ '+(rules.length+1)}));renderRules();markDirty();update()};
+function markDirty(){if(linked){dirty=true;barText()}}
+
+/* ---------- checking (ตรรกะหลัก: ตรงกฎอย่างน้อย 1 ข้อ = ผ่าน) ---------- */
+const flags=()=>({trim:$('trim').checked,upper:$('upper').checked});
+function norm(v){const f=flags();if(f.trim)v=v.trim();if(f.upper)v=v.toUpperCase();return v}
+function ruleErrs(r,v){
+  const up=flags().upper, errs=[];
+  if(r.mode==='regex'){
+    try{ if(!new RegExp(r.regex).test(v)) errs.push('ไม่ตรง Regex'); }catch(e){errs.push('Regex เขียนไม่ถูกต้อง')}
+    return errs;
+  }
+  const P=r.prefixes.split(',').map(s=>s.trim()).filter(Boolean), S=up?r.suffix.trim().toUpperCase():r.suffix.trim();
+  let body=v;
+  if(P.length){const h=P.find(x=>v.startsWith(up?x.toUpperCase():x)); if(!h) errs.push('ต้องขึ้นต้นด้วย '+P.join(' หรือ ')); else body=v.slice(h.length)}
+  if(S){ if(!v.endsWith(S)) errs.push('ต้องลงท้ายด้วย '+S); else body=body.slice(0,body.length-S.length)}
+  if(r.min&&v.length<r.min) errs.push('สั้นไป (มี '+v.length+' ต้อง ≥ '+r.min+')');
+  if(r.max&&v.length>r.max) errs.push('ยาวไป (มี '+v.length+' ต้อง ≤ '+r.max+')');
+  if(r.charset!=='any'&&body&&!new RegExp('^'+CS[r.charset][0]+'+$').test(body)) errs.push('หลังเลขนำ '+CS[r.charset][1]);
+  return errs;
+}
+function check(raw){
+  const v=norm(raw);
+  if(!v) return {v,ok:false,errs:['ยังไม่มีค่า']};
+  if(!rules.length) return {v,ok:true,errs:[],hit:null};
+  const reasons=[];
+  for(const r of rules){ const e=ruleErrs(r,v); if(!e.length) return {v,ok:true,errs:[],hit:r}; reasons.push('กฎ "'+(r.name||'ไม่มีชื่อ')+'": '+e.join(', ')); }
+  return {v,ok:false,errs:reasons};
+}
+function ruleText(r){
+  if(r.mode==='regex') return '<code>'+esc(r.regex)+'</code>';
+  const s=[],P=r.prefixes.split(',').map(x=>x.trim()).filter(Boolean);
+  if(P.length) s.push('ขึ้นต้น '+P.map(x=>'<code>'+esc(x)+'</code>').join('/'));
+  if(r.suffix) s.push('ลงท้าย <code>'+esc(r.suffix)+'</code>');
+  if(r.min||r.max) s.push(r.min===r.max?'ยาว '+r.min:'ยาว '+(r.min||0)+'–'+(r.max||'∞'));
+  if(r.charset!=='any') s.push(CS[r.charset][2]);
+  return s.join(' · ')||'ทุกค่า';
+}
+function update(){
+  $('summary').innerHTML=rules.length?'<b>ผ่านถ้าตรงข้อใดข้อหนึ่ง:</b><br>'+rules.map(r=>'• '+esc(r.name||'ไม่มีชื่อ')+': '+ruleText(r)).join('<br>'):'ไม่มีกฎ รับทุกค่า';
+  $('phTitle').textContent=$('nameTh').value||'สแกนโค้ด';
+  const t=$('test').value;
+  if(t){const r=check(t);
+    $('result').innerHTML=r.ok
+      ?'<div class="result ok"><b>ผ่าน สแกนติด</b> → ได้ค่า <code class="c">'+esc(r.v)+'</code>'+(r.hit?' (ตรงกฎ "'+esc(r.hit.name||'ไม่มีชื่อ')+'")':'')+'</div>'
+      :'<div class="result bad"><b>ไม่ผ่าน ไม่นับว่าสแกนติด</b><ul>'+r.errs.map(e=>'<li>'+esc(e)+'</li>').join('')+'</ul></div>';
+  } else $('result').innerHTML='';
+  applyManualMode();
+  applyLook();
+}
+
+/* ---------- sound / vibrate ---------- */
+let ac;
+function tone(seq){
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    let t=ac.currentTime;
+    seq.forEach(([f,d,type])=>{const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.value=.15;o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d);t+=d+.04});
+  }catch(e){}
+}
+const SND={buzz:[[170,.35,'sawtooth']],double:[[700,.12],[700,.12]],descend:[[600,.14],[400,.14],[250,.22]],none:[]};
+function failFx(){tone(SND[$('failSound').value]);if($('failVib').checked&&navigator.vibrate)try{navigator.vibrate([120,60,120])}catch(e){}}
+function okFx(){if($('okBeep').checked){tone([[1100,.1]]);if(navigator.vibrate)try{navigator.vibrate(60)}catch(e){}}}
+$('tryFail').onclick=failFx;
+
+/* ---------- phone simulation ---------- */
+const vf=$('vf'),out=$('phOut'),photo=$('phPhoto');
+function setVf(cls,msg){vf.className=vfBase()+' '+(cls||'');$('vfMsg').textContent=msg;applyMascot()}
+function say(cls,main,sub){out.innerHTML='<div class="say '+cls+'">'+main+(sub?'<small>'+sub+'</small>':'')+'</div>'}
+function showFail(msg,sub){
+  failedOnce=true;applySkip();
+  failFx();
+  setVf('fail','สแกนไม่ติด');
+  if($('failDisp').value==='popup'){$('modalTitle').textContent='สแกนไม่ติด';$('modalMsg').innerHTML=esc(msg)+(sub?'<br><small style="color:#888">'+esc(sub)+'</small>':'');$('modal').classList.add('on')}
+  else say('bad',esc(msg),sub?esc(sub):'');
+  if($('manualOn').checked&&$('manualShow').value==='auto') openManual();
+}
+$('modalOk').onclick=()=>{$('modal').classList.remove('on');setVf('', 'เล็งกล้องไปที่บาร์โค้ด')};
+function reset(){
+  $('modal').classList.remove('on');out.innerHTML='';photo.disabled=true;setVf('','เล็งกล้องไปที่บาร์โค้ด');
+  wrongCount=0;lastWrong='';pending=null;failedOnce=false;$('mErr').textContent='';$('mIn').value='';$('mIn2').value='';applyManualMode();applySkip();
+}
+function simulate(raw){
+  photo.disabled=true;$('modal').classList.remove('on');
+  if(!raw){reset();return}
+  const r=check(raw);
+  if(!r.ok){
+    const now=Date.now();
+    if(raw===lastWrong&&now-lastWrongT<(+$('cool').value||0)*1000){return}
+    lastWrong=raw;lastWrongT=now;wrongCount++;
+    const n=+$('wrongN').value||0, hit=n>0&&wrongCount>=n&&$('manualOn').checked;
+    const sub=[$('showWrong').checked?'อ่านได้: '+raw:'',hit?'ผิดติดกัน '+wrongCount+' ครั้ง เปิดช่องกรอกเองให้แล้ว':''].filter(Boolean).join(' · ');
+    showFail($('msgRule').value||'ไม่ใช่เลขที่ต้องการ',sub);
+    if(hit) openManual();
+    return;
+  }
+  const scope=$('dupScope').value;
+  if((scope==='device'||scope==='both')&&seen.has(r.v)){
+    failFx();setVf('fail','เลขซ้ำ');
+    say('warn','เลขนี้สแกนไปแล้วในรอบนี้',$('dupAct').value==='block'?'ไปต่อไม่ได้':'ต้องการไปต่อหรือสแกนใหม่');
+    return;
+  }
+  wrongCount=0;okFx();setVf('done','สแกนติดแล้ว');
+  pending={v:r.v,src:'scan'};
+  if($('showNo').checked) say('ok','✓ '+esc(r.v),['ไม่ใช้ OCR กับรูปนี้',(scope==='server-bg'||scope==='both')?'จะตรวจเลขซ้ำกับเซิร์ฟเวอร์ตอนอัปโหลด':''].filter(Boolean).join(' · '));
+  photo.disabled=false;
+  if($('auto').checked)$('vfMsg').textContent='สแกนติดแล้ว · ไปถ่ายรูปใน '+(+$('delay').value||0)+' มิลลิวินาที';
+}
+photo.onclick=()=>{
+  if(!pending)return;
+  if(pending.src==='ocr'){recent.unshift({v:null,src:'ocr'});renderRecent();say('warn','บันทึกรูปแล้ว (ตัวอย่าง)','เลขพัสดุจะอ่านจากรูปด้วย OCR');}
+  else{seen.add(pending.v);recent.unshift(pending);renderRecent();say('ok','บันทึกเลข '+esc(pending.v)+' แล้ว (ตัวอย่าง)','');}
+  pending=null;photo.disabled=true;
+};
+$('phSkip').onclick=()=>{
+  $('modal').classList.remove('on');$('manualBox').classList.remove('on');
+  pending={v:null,src:'ocr'};
+  setVf('','ข้ามสแกน');
+  say('warn','ข้ามสแกนแล้ว','รูปนี้จะใช้ OCR อ่านเลขตามเดิม');
+  photo.disabled=false;
+};
+$('simUnread').onclick=()=>{reset();setTimeout(()=>showFail($('msgRead').value||'อ่านโค้ดไม่ได้','ผ่านไป '+($('timeout').value||8)+' วินาทีแล้วยังอ่านไม่ได้'),150)};
+$('simReset').onclick=reset;
+
+/* ---------- manual entry ---------- */
+function openManual(){$('manualBox').classList.add('on');setTimeout(()=>$('mIn').focus(),50)}
+function applyManualMode(){
+  const on=$('manualOn').checked, m=$('manualShow').value;
+  $('phManualBtn').style.display=(on&&m==='button')?'':'none';
+  $('mIn2').style.display=$('manualTwice').checked?'':'none';
+  if(!on) $('manualBox').classList.remove('on');
+  else if(m==='always') $('manualBox').classList.add('on');
+  else if(m==='button'&&!$('phManualBtn')._open) $('manualBox').classList.remove('on');
+}
+$('phManualBtn').onclick=()=>{$('phManualBtn')._open=true;openManual()};
+$('mIn').addEventListener('input',()=>{
+  const v=$('mIn').value.toUpperCase(); $('mIn').value=v;
+  if($('manualRules').value==='same'&&v){const r=check(v);$('mErr').textContent=r.ok?'':r.errs[0]}else $('mErr').textContent='';
+});
+$('mOk').onclick=()=>{
+  const v=norm($('mIn').value);
+  if(!v){$('mErr').textContent='ยังไม่ได้กรอกเลข';return}
+  if($('manualRules').value==='same'){const r=check(v);if(!r.ok){$('mErr').textContent=r.errs[0];failFx();return}}
+  if($('manualTwice').checked&&norm($('mIn2').value)!==v){$('mErr').textContent='เลขสองครั้งไม่ตรงกัน';failFx();return}
+  okFx();$('mErr').textContent='';
+  setVf('done','บันทึกเลขที่กรอกเองแล้ว');
+  pending={v,src:'manual'};
+  say('ok','✓ '+esc(v),['ไม่ใช้ OCR กับรูปนี้',$('manualFlag').checked?'ติดเครื่องหมาย "กรอกเอง"':''].filter(Boolean).join(' · '));
+  $('test').value=v;update();photo.disabled=false;
+  if($('manualShow').value!=='always')$('manualBox').classList.remove('on');
+};
+
+/* ---------- misc wiring ---------- */
+const SAMPLES=[['TH01234AB5CD4F','เลขพัสดุตัวอย่าง'],['FL1234567890AB','ตรงกฎข้อที่ 2'],['NR000011112222333','เลข Order (ไม่ตรงกฎ)'],['th01234ab5cd4f','พิมพ์เล็ก'],['TH01234AB5CD','สั้นไป'],['ABC123','ไม่ตรงกฎใดเลย']];
+SAMPLES.forEach(([v,l])=>{const b=document.createElement('button');b.className='chip';b.textContent=v;b.title=l;b.onclick=()=>{$('test').value=v;update();simulate(v)};$('samples').appendChild(b)});
+document.querySelectorAll('main input:not(#presetName),main select:not(#presetSel)').forEach(e=>{
+  if(e.closest('#rules')) return;
+  e.addEventListener('input',()=>{ if(e.id!=='test') markDirty(); update(); if(e.id==='test') simulate($('test').value); });
+});
+let torchOn=false,zoom=1,recent=[{v:'TH0305912AB3CD',src:'scan'},{v:'TH0305998XY7ZQ',src:'scan'}];
+recent.forEach(x=>seen.add(x.v));
+function vfBase(){return 'viewfinder'+($('frameColor').checked?' fc':'')+' fs-'+$('frameStyle').value+' ls-'+$('lineStyle').value+(torchOn?' torch':'')}
+function foxSvg(m){
+  const D='#2a1c14';
+  let eyes,mouth,extra='';
+  if(m==='ok'){
+    eyes='<path d="M17 34 Q22 27 27 34" stroke="'+D+'" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M37 34 Q42 27 47 34" stroke="'+D+'" stroke-width="3" fill="none" stroke-linecap="round"/>';
+    mouth='<path d="M25 47 Q32 59 39 47Z" fill="#c0392b" stroke="'+D+'" stroke-width="1.5" stroke-linejoin="round"/>';
+    extra='<circle cx="17" cy="42" r="3.5" fill="#ff9aa8" opacity=".8"/><circle cx="47" cy="42" r="3.5" fill="#ff9aa8" opacity=".8"/>';
+  }else if(m==='fail'){
+    eyes='<circle cx="22" cy="34" r="2.8" fill="'+D+'"/><circle cx="42" cy="34" r="2.8" fill="'+D+'"/><path d="M15 24 L28 31" stroke="'+D+'" stroke-width="3.2" stroke-linecap="round"/><path d="M49 24 L36 31" stroke="'+D+'" stroke-width="3.2" stroke-linecap="round"/>';
+    mouth='<path d="M25 53 Q32 45 39 53" stroke="'+D+'" stroke-width="3" fill="none" stroke-linecap="round"/>';
+    extra='<path d="M50 10 l4 5 l-5 1 l4 5" stroke="#e03a2a" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+  }else{
+    eyes='<circle cx="22" cy="33" r="3.4" fill="'+D+'"/><circle cx="42" cy="33" r="3.4" fill="'+D+'"/><circle cx="23.2" cy="31.8" r="1.1" fill="#fff"/><circle cx="43.2" cy="31.8" r="1.1" fill="#fff"/>';
+    mouth='<path d="M28 49 Q32 52 36 49" stroke="'+D+'" stroke-width="2.4" fill="none" stroke-linecap="round"/>';
+  }
+  return '<svg viewBox="0 0 64 64" width="46" height="46" xmlns="http://www.w3.org/2000/svg"><path d="M8 4 L27 20 L10 33Z" fill="#d9631c"/><path d="M56 4 L37 20 L54 33Z" fill="#d9631c"/><path d="M10 28 Q32 8 54 28 Q60 50 32 59 Q4 50 10 28Z" fill="#f0883a"/><path d="M11 40 Q32 35 53 40 Q47 58 32 59 Q17 58 11 40Z" fill="#fff"/>'+extra+eyes+'<ellipse cx="32" cy="43" rx="3.2" ry="2.4" fill="'+D+'"/>'+mouth+'</svg>';
+}
+function applyMascot(){
+  const k=$('setMascot').value, el=$('mascotEl');
+  const mood=vf.classList.contains('done')?'ok':vf.classList.contains('fail')?'fail':'idle';
+  const E={cat:{idle:'🐱',ok:'😺',fail:'😾'},robot:{idle:'🤖',ok:'🤖',fail:'🤖'},box:{idle:'📦',ok:'📦',fail:'📦'},elephant:{idle:'🐘',ok:'🐘',fail:'🐘'}};
+  el.innerHTML=k==='fox'?foxSvg(mood):(E[k]?E[k][mood]:'');
+  el.className='mascot m-'+mood;
+}
+function renderRecent(){
+  $('recent').innerHTML='<div class="rh"><span>สแกนแล้ว '+recent.length+' ใบ</span><span style="font-weight:400;color:var(--mute)">รอบงานนี้</span></div>'+recent.slice(0,3).map((x,i)=>'<div class="ri"><span>'+(x.v?esc(x.v):'<i>รออ่านด้วย OCR</i>')+($('srcFlag').checked?'<span class="tag">'+({scan:'สแกน',manual:'กรอกเอง',ocr:'OCR'}[x.src]||'')+'</span>':'')+'</span><button data-u="'+i+'">ย้อนกลับ</button></div>').join('');
+}
+$('recent').addEventListener('click',e=>{const i=e.target.dataset.u;if(i===undefined)return;const x=recent.splice(+i,1)[0];if(x&&x.v)seen.delete(x.v);renderRecent()});
+function applySkip(){
+  $('phSkip').style.display=$('skipOn').checked&&($('skipShow').value==='always'||failedOnce)?'':'none';
+}
+function applyLook(){
+  const keep=['done','fail'].filter(c=>vf.classList.contains(c)).join(' ');
+  vf.className=vfBase()+' '+keep;
+  $('vtools').style.display=$('torchZoom').checked?'flex':'none';
+  $('torchBtn').classList.toggle('on',torchOn);
+  $('zoomBtn').textContent=zoom+'x';$('zoomBtn').classList.toggle('on',zoom>1);
+  $('recent').classList.toggle('on',$('counterOn').checked);
+  applySkip();
+  renderRecent();
+  applyMascot();
+}
+$('torchBtn').onclick=()=>{torchOn=!torchOn;applyLook()};
+$('zoomBtn').onclick=()=>{zoom=zoom===1?2:1;applyLook()};
+renderRules();refreshPresetSel('');barText();renderRecent();update();
+</script>
+</body>
+</html>
