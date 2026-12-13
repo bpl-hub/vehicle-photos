@@ -342,7 +342,8 @@ export async function recordParcelReads(
   for (const k of ['barcode', 'qr', 'ocr'] as const) if (k in patch) reads[k] = patch[k] ? normalizeParcelNo(patch[k]).slice(0, 30) || null : null;
   const r = reconcileParcel(reads);
   const check: ParcelCheck = opts.pending && r.check !== 'ok' && r.check !== 'conflict' ? 'pending' : r.check;
-  if (cur.parcel_no_source === 'manual') {
+  // Typed by hand never changes; a live-scanned number changes only when its photo is retaken without scanning.
+  if (cur.parcel_no_source === 'manual' || (cur.parcel_no_source === 'scan' && !opts.reset)) {
     await env.DB.prepare(`UPDATE rounds SET parcel_reads = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(reads), now, roundId).run();
     return { value: cur.parcel_no, check: 'ok' as ParcelCheck };
   }
@@ -355,6 +356,24 @@ export async function recordParcelReads(
 /** OCR gave up on the label: whatever the phone read stands, flagged if unconfirmed. */
 export async function parcelOcrFailed(env: Env, roundId: string, now = Date.now()) {
   await recordParcelReads(env, roundId, {}, { now });
+}
+
+/** Scanned live before the photo (idea I): checked by the step's format rules on the phone, so it counts as checked. */
+export async function setParcelScanned(env: Env, roundId: string, value: string, source: 'scan' | 'manual', now = Date.now()) {
+  const no = normalizeParcelNo(value);
+  if (!no) return null;
+  await env.DB.prepare(`UPDATE rounds SET parcel_no = ?, parcel_no_rev = ?, parcel_no_source = ?, parcel_check = 'ok', updated_at = ? WHERE id = ?`)
+    .bind(no, reverseText(no), source, now, roundId)
+    .run();
+  return no;
+}
+
+/** Another set that already has this parcel number (server duplicate check; uses idx_rounds_parcel_no). */
+export async function parcelDuplicateOf(env: Env, roundId: string, parcelNo: string): Promise<string | null> {
+  const r = await env.DB.prepare(`SELECT public_id FROM rounds INDEXED BY idx_rounds_parcel_no WHERE parcel_no = ? AND id != ? AND removed_at IS NULL LIMIT 1`)
+    .bind(parcelNo, roundId)
+    .first<{ public_id: string }>();
+  return r?.public_id ?? null;
 }
 
 /** Typed by hand: always wins and counts as checked. Empty clears it. */

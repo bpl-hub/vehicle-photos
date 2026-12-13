@@ -2,6 +2,27 @@ import type { Env } from '../env';
 import { OCR_KINDS, STEP_IMAGE_EDGES, isParcelOnly } from '../../shared/types';
 import { OCR_PROVIDERS, DONE_SOUNDS, DEFAULT_SETTINGS, PROFILE_SETTING_KEYS, type ProfileFieldSettings, type ProfileSettingKey, type AppSettings, type Language, type WorkflowStep, type WorkflowVersion } from '../../shared/types';
 import { badRequest } from '../util';
+import { sanitizePresets, sanitizeScan, type ScanRule } from '../../shared/scan';
+
+/** Saved scan rule sets ("ชุดกฎ", idea I): settings key 'scan_presets' = { name: rules[] }. */
+export async function getScanPresets(env: Env): Promise<Record<string, ScanRule[]>> {
+  const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'scan_presets'`).first<{ value: string }>();
+  if (!row) return {};
+  try {
+    return sanitizePresets(JSON.parse(row.value));
+  } catch {
+    return {};
+  }
+}
+
+export async function saveScanPresets(env: Env, presets: Record<string, ScanRule[]>, actorId: string, now: number) {
+  await env.DB.prepare(
+    `INSERT INTO settings (key, value, updated_at, updated_by) VALUES ('scan_presets', ?1, ?2, ?3)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+  )
+    .bind(JSON.stringify(presets), now, actorId)
+    .run();
+}
 
 export async function getSettings(env: Env): Promise<AppSettings> {
   const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'app'`).first<{ value: string }>();
@@ -137,10 +158,14 @@ export function validateSteps(steps: unknown, languages: string[]): WorkflowStep
       if (typeof label === 'string' && label.trim()) labels[lang] = label.trim().slice(0, 60);
     }
     if (!languages.some((l) => labels[l])) throw badRequest(`Step ${id} needs a label.`);
-    out.push({ id, required: Boolean(raw.required), allowUpload: Boolean(raw.allowUpload), ocr: Boolean(raw.ocr), ocrKind: OCR_KINDS.includes(raw.ocrKind) ? raw.ocrKind : 'plate',
+    const ocrKind = OCR_KINDS.includes(raw.ocrKind) ? raw.ocrKind : 'plate';
+    // Live scanning is an option of parcel-label steps only; kept (even when off) so settings survive a toggle.
+    const scan = raw.ocr && ocrKind === 'parcel' && raw.scan && typeof raw.scan === 'object' ? sanitizeScan(raw.scan) : null;
+    out.push({ id, required: Boolean(raw.required), allowUpload: Boolean(raw.allowUpload), ocr: Boolean(raw.ocr), ocrKind,
       ...(['none', 'plate', 'slip', 'slip_line'].includes(raw.guide) ? { guide: raw.guide } : {}),
       ...(raw.imageSize === 'small' ? { imageSize: 'small' as const } : {}),
       ...((STEP_IMAGE_EDGES as readonly number[]).includes(Number(raw.imageEdge)) ? { imageEdge: Number(raw.imageEdge) } : {}),
+      ...(scan ? { scan } : {}),
       labels });
   }
   if (!out.some((s) => s.required)) throw badRequest('At least one step must be required.');

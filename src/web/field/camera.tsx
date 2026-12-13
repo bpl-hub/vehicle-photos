@@ -127,7 +127,7 @@ export function useCamera(active: boolean, maxEdge = 1920) {
     }
   }, []);
 
-  return { videoRef, status, capture, torch, toggleTorch, zoom, setZoom };
+  return { videoRef, streamRef, status, capture, torch, toggleTorch, zoom, setZoom };
 }
 
 export function Viewfinder({
@@ -135,13 +135,31 @@ export function Viewfinder({
   guide,
   t,
   flashKey,
+  overlay,
+  hideTools,
+  className,
 }: {
   camera: ReturnType<typeof useCamera>;
   guide: 'plate' | 'slip' | 'slip_line' | null;
   t: (k: string) => string;
   flashKey: number;
+  /** Drawn over the live picture (the scan screen's frame, line and mascot). */
+  overlay?: React.ReactNode;
+  /** No torch / zoom buttons (scan setting "ปุ่มไฟฉายและซูม" off). */
+  hideTools?: boolean;
+  className?: string;
 }) {
   const { status } = camera;
+  // The scan screen and the photo screen each draw their own <video>: hand the running stream
+  // to whichever one is on screen (no camera restart, no permission prompt).
+  useEffect(() => {
+    const v = camera.videoRef.current;
+    const stream = camera.streamRef.current;
+    if (v && stream && v.srcObject !== stream) {
+      v.srcObject = stream;
+      void v.play().catch(() => undefined);
+    }
+  });
   // The box takes the camera frame's own shape (e.g. 9:16 portrait), so the preview shows the
   // whole frame at the same scale as the saved photo instead of a zoomed-in crop.
   const [ratio, setRatio] = useState<number | null>(null);
@@ -161,7 +179,7 @@ export function Viewfinder({
     return <div className="fa-vf fa-vf-off small">{status === 'denied' ? t('camera_denied') : t('camera_unavailable')}</div>;
   }
   return (
-    <div className={`fa-vf ${ratio ? 'is-sized' : ''}`} style={ratio ? { aspectRatio: String(ratio) } : undefined}>
+    <div className={`fa-vf ${ratio ? 'is-sized' : ''} ${className ?? ''}`} style={ratio ? { aspectRatio: String(ratio) } : undefined}>
       <video
         ref={camera.videoRef}
         playsInline
@@ -178,12 +196,13 @@ export function Viewfinder({
           {(guide === 'slip' || guide === 'slip_line') && <em className="fa-vf-top">▲ {t('slip_top')}</em>}
         </div>
       )}
-      {camera.torch.supported && (
+      {status === 'live' && overlay}
+      {!hideTools && camera.torch.supported && (
         <button type="button" className={`btn btn-sm fa-vf-torch ${camera.torch.on ? 'is-on' : ''}`} onClick={() => void camera.toggleTorch()} aria-pressed={camera.torch.on}>
           🔦 {t('torch')}
         </button>
       )}
-      {status === 'live' && <ZoomControls camera={camera} t={t} />}
+      {status === 'live' && !hideTools && <ZoomControls camera={camera} t={t} />}
       {flashKey > 0 && <div key={flashKey} className="fa-vf-flash" aria-hidden />}
     </div>
   );

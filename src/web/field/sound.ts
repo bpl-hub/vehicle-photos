@@ -119,3 +119,36 @@ export function playDoneSound(kind: 'ok' | 'fail', mode: DoneSound, text: string
   }
   if (mode === 'voice') speak(text, lang, Math.round(len * 1000) + 120);
 }
+
+/** Short tones for the scan screen (idea I): [frequency Hz, seconds, wave][]. Best effort, never throws. */
+export function beep(seq: [number, number, OscillatorType?][], volume = 0.15) {
+  try {
+    const c = audio();
+    if (!c || !seq.length) return;
+    if (c.state === 'suspended') void c.resume().catch(() => undefined);
+    let t = c.currentTime + 0.01;
+    for (const [f, d, type] of seq) {
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = type ?? 'sine';
+      o.frequency.value = f;
+      g.gain.value = volume;
+      o.connect(g).connect(c.destination);
+      o.start(t);
+      o.stop(t + d);
+      t += d + 0.04;
+    }
+  } catch {
+    /* no sound */
+  }
+}
+
+/** iPhone plays sound only after a tap: call from any tap before scanning starts. */
+export function unlockBeep() {
+  try {
+    const c = audio();
+    if (c && c.state === 'suspended') void c.resume().catch(() => undefined);
+  } catch {
+    /* ignore */
+  }
+}

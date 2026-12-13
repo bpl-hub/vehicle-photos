@@ -26,6 +26,10 @@ export interface CaptureViewProps {
   savedPublicId?: string | null;
   /** Live in-app camera viewfinder (field app only; absent in the admin preview). */
   viewfinder?: React.ReactNode;
+  /** Idea I: the scan screen replaces the camera + buttons until the label was scanned or skipped. */
+  scanPanel?: React.ReactNode;
+  /** Shown above the shutter (e.g. the scanned parcel number). */
+  stepNote?: React.ReactNode;
   /** Open the phone's own camera app instead of the in-app camera. */
   onNativeCamera?: () => void;
   /** Disable the shutter while the previous photo is being stored. */
@@ -152,8 +156,10 @@ export function CaptureView(p: CaptureViewProps) {
             <h1 id="fa-step-name" className="fa-step-name">
               {step.label}
             </h1>
-            {p.viewfinder}
-            {slot?.previewUrl && slot.status !== 'empty' && (
+            {p.scanPanel}
+            {!p.scanPanel && p.viewfinder}
+            {!p.scanPanel && p.stepNote}
+            {!p.scanPanel && slot?.previewUrl && slot.status !== 'empty' && (
               <div className={`fa-current-photo ${p.viewfinder ? 'is-compact' : ''}`}>
                 <img src={slot.previewUrl} alt="" />
                 <div>
@@ -162,7 +168,7 @@ export function CaptureView(p: CaptureViewProps) {
                 </div>
               </div>
             )}
-            <div className="fa-actions">
+            {!p.scanPanel && <div className="fa-actions">
               <button type="button" className="btn btn-primary fa-take" onClick={p.onTake} disabled={p.finalize.status === 'pending' || p.shutterBusy}>
                 <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
@@ -192,7 +198,7 @@ export function CaptureView(p: CaptureViewProps) {
                   {t('back_to_done')} →
                 </button>
               )}
-            </div>
+            </div>}
           </section>
         )}
 

@@ -32,7 +32,10 @@ import {
   validateProfileFieldSettings,
   saveProfileFieldSettings,
   validateSteps,
+  getScanPresets,
+  saveScanPresets,
 } from '../services/config';
+import { sanitizePresets } from '../../shared/scan';
 import { listSets, type HistoryQuery, isRecent } from '../services/history';
 import { todaySummary } from '../services/today';
 import { acknowledgeAlert, activeAlerts, ALERT_KEYS, alertSetup, sendTelegram, type AlertKey } from '../services/alerts';
@@ -46,6 +49,7 @@ import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionConfigu
 import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
+import { demoGet } from '../drive/demo';
 import { buildAuthUrl, clearToken, exchangeCode, loadToken, oauthRedirectUri, saveToken } from '../drive/google';
 import { syncProfileFolderName, syncRoundFolderName } from '../drive/folders';
 import { publicIdFromSeq } from '../../shared/names';
@@ -645,6 +649,19 @@ admin.post('/workflow', requirePermission('config.edit'), async (c) => {
   const id = await publishWorkflow(c.env, valid, String(note ?? '').slice(0, 200), c.get('user').id, Date.now(), workflowId);
   await audit(c.env, c.get('user'), 'workflow.published', { type: 'workflow', id: String(id) }, { workflowId, steps: valid.map((s) => s.id) }, clientIp(c));
   return c.json({ id });
+});
+
+// ---------- Scan rule sets ("ชุดกฎ", idea I) ----------
+admin.get('/scan-presets', requirePermission('config.edit'), async (c) => c.json({ presets: await getScanPresets(c.env) }));
+
+/** Replace the whole set of saved rule sets. Steps linked by name pick up the change at once. */
+admin.put('/scan-presets', requirePermission('config.edit'), async (c) => {
+  const { presets } = await readJson<{ presets: unknown }>(c);
+  const clean = sanitizePresets(presets);
+  if (JSON.stringify(clean).length > 50_000) throw badRequest('ชุดกฎใหญ่เกินไป');
+  await saveScanPresets(c.env, clean, c.get('user').id, Date.now());
+  await audit(c.env, c.get('user'), 'scan_presets.saved', { type: 'settings', id: 'scan_presets' }, { names: Object.keys(clean) }, clientIp(c));
+  return c.json({ presets: clean });
 });
 
 // ---------- Languages & translations ----------
@@ -1317,7 +1334,7 @@ admin.get('/demo-drive/folders/:id', requirePermission('sets.view'), async (c) =
 
 admin.get('/demo-drive/files/:id', requirePermission('sets.view'), async (c) => {
   if (!isDemo(c.env)) throw notFound();
-  const obj = await c.env.CACHE!.get(`demo-drive/${c.req.param('id')}`);
+  const obj = await demoGet(c.env, c.req.param('id'));
   if (!obj) throw notFound();
-  return new Response(obj.body, { headers: { 'Content-Type': 'image/jpeg' } });
+  return new Response(obj.body, { headers: { 'Content-Type': obj.type } });
 });

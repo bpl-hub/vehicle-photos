@@ -412,3 +412,28 @@ html.vp-idle .hy, html.vp-idle .hy *, html.vp-idle .btn-game::after { animation-
   .hy-horse { width: 130px; height: 146px; }
   .hy-bubble { right: 120px; white-space: normal; max-width: 180px; }
 }
+
+/* ---------- Idea I: "สแกนโค้ดก่อนถ่าย" settings inside a parcel step card ---------- */
+.scan-toggle { font-weight: 650; }
+.scan-settings { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); display: flex; flex-direction: column; gap: 8px; }
+.scan-sec { font-weight: 700; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.scan-sec:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.scan-presetbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scan-presetbar .input { width: auto; min-width: 180px; }
+.scan-break { flex-basis: 100%; height: 0; }
+.scan-linkbar { color: var(--text-2, inherit); }
+.scan-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.scan-rule { border: 1px solid var(--border); border-radius: 10px; padding: 8px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+.scan-rule-h { display: flex; gap: 6px; align-items: center; }
+.scan-rule-h .input:first-of-type { flex: 1; }
+.scan-grid2, .scan-grid3, .scan-grid4 { display: grid; gap: 8px; }
+.scan-grid2, .scan-grid4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.scan-grid3 { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.scan-grid2 .field, .scan-grid3 .field, .scan-grid4 .field { min-width: 0; }
+.scan-settings .input { max-width: 100%; }
+.scan-minmax { display: flex; gap: 6px; min-width: 0; }
+.scan-minmax .input { flex: 1 1 0; min-width: 0; width: 0; }
+.scan-test { border: 1px dashed var(--border); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.scan-pass { color: var(--ok); }
+.scan-fail { color: var(--danger); }
+.scan-info { background: var(--surface); border-radius: 8px; padding: 8px; }

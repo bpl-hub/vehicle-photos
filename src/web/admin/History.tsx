@@ -778,6 +778,7 @@ function Row({
               <span className="mono">{r.parcelNo ?? '—'}</span>
             )}
             <CopyButton text={r.parcelNo} />
+            <ParcelSourceTag source={r.parcelNoSource} />
           </div>
           {r.parcelCheck && r.parcelCheck !== 'ok' && (
             <div className="small">
@@ -811,6 +812,7 @@ function Row({
               <span className="mono">{r.parcelNo ?? '—'}</span>
             )}
             <CopyButton text={r.parcelNo} />
+            <ParcelSourceTag source={r.parcelNoSource} />
             <ParcelCheckPill check={r.parcelCheck} reads={r.parcelReads} />
           </div>
         )}
@@ -1727,4 +1729,11 @@ function ParcelCheckPill({ check, reads }: { check?: SetRow['parcelCheck']; read
       {PARCEL_CHECK_TEXT[check] ?? check}
     </span>
   );
+}
+
+/** Idea I: where the parcel number came from (live scan / typed by hand); OCR and codes from the photo show nothing. */
+function ParcelSourceTag({ source }: { source?: SetRow['parcelNoSource'] }) {
+  if (source === 'scan') return <span className="pill pill-ok tiny" title="สแกนโค้ดสดก่อนถ่าย (ไม่ได้ใช้ OCR)">สแกน</span>;
+  if (source === 'manual') return <span className="pill pill-info tiny" title="พิมพ์เลขเอง">กรอกเอง</span>;
+  return null;
 }

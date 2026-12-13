@@ -252,3 +252,59 @@
 .fa-update { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
 .fa-menu .btn-icon, .fa-menu-panel .btn { position: relative; }
 .fa-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+
+/* ---------- Idea I: scan the parcel label before the photo ---------- */
+.sc-panel { display: flex; flex-direction: column; gap: 10px; }
+.sc-ov { position: absolute; inset: 0; pointer-events: none; }
+.sc-frame { position: absolute; left: 22%; right: 22%; top: 28%; bottom: 28%; --c: #fff; }
+.sc-fc.sc-ok .sc-frame { --c: #3ddc84; }
+.sc-fc.sc-fail .sc-frame { --c: #ff5a4a; }
+.sc-fs-box .sc-frame { border: 3px solid var(--c); border-radius: 6px; }
+.sc-fs-round .sc-frame { border: 3px solid var(--c); border-radius: 22px; }
+.sc-fs-corner .sc-frame {
+  background:
+    linear-gradient(var(--c), var(--c)) top left / 26px 3px, linear-gradient(var(--c), var(--c)) top left / 3px 26px,
+    linear-gradient(var(--c), var(--c)) top right / 26px 3px, linear-gradient(var(--c), var(--c)) top right / 3px 26px,
+    linear-gradient(var(--c), var(--c)) bottom left / 26px 3px, linear-gradient(var(--c), var(--c)) bottom left / 3px 26px,
+    linear-gradient(var(--c), var(--c)) bottom right / 26px 3px, linear-gradient(var(--c), var(--c)) bottom right / 3px 26px;
+  background-repeat: no-repeat;
+}
+.sc-frame i { position: absolute; left: 6%; right: 6%; height: 2px; top: 50%; display: none; }
+.sc-scanning, .sc-idle { }
+.sc-idle .sc-frame i, .sc-fail .sc-frame i { display: block; }
+.sc-ls-red .sc-frame i { background: #ff3b30; box-shadow: 0 0 6px #ff3b30; animation: sc-run 1.6s ease-in-out infinite alternate; }
+.sc-ls-green .sc-frame i { background: #3ddc84; box-shadow: 0 0 10px #3ddc84; animation: sc-run 1.6s ease-in-out infinite alternate; }
+.sc-ls-pulse .sc-frame i { background: #ff3b30; animation: sc-pulse 0.8s ease-in-out infinite alternate; }
+.sc-ls-sweep .sc-frame i { height: 40%; background: linear-gradient(180deg, transparent, rgba(61, 220, 132, 0.45)); animation: sc-sweep 1.8s linear infinite; }
+.sc-ls-none .sc-frame i { display: none !important; }
+@keyframes sc-run { from { top: 8%; } to { top: 92%; } }
+@keyframes sc-pulse { from { opacity: 0.2; } to { opacity: 1; } }
+@keyframes sc-sweep { from { top: -40%; } to { top: 100%; } }
+.sc-mascot { position: absolute; top: 8px; left: 10px; }
+.sc-emoji { font-size: 38px; line-height: 1; }
+.sc-m-idle { animation: sc-bob 1.2s ease-in-out infinite alternate; }
+.sc-m-ok { animation: sc-jump 0.5s ease-in-out 2; }
+.sc-m-fail { animation: sc-shake 0.3s ease-in-out 3; }
+@keyframes sc-bob { to { transform: translateY(-5px) rotate(-6deg); } }
+@keyframes sc-jump { 50% { transform: translateY(-14px) scale(1.12); } }
+@keyframes sc-shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { .sc-frame i, .sc-mascot { animation: none !important; } }
+.sc-vfmsg { position: absolute; left: 64px; right: 64px; top: 12px; text-align: center; color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.sc-say { border-radius: 12px; padding: 10px 12px; text-align: center; border: 1px solid; display: flex; flex-direction: column; gap: 2px; font-weight: 650; }
+.sc-say small { font-weight: 400; font-size: 13px; }
+.sc-say-ok { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-border); font-size: 17px; }
+.sc-say-bad { background: var(--danger-soft); color: var(--danger); border-color: #f0c4a6; }
+.sc-say-warn { background: var(--warn-soft); color: var(--warn); border-color: currentColor; }
+.sc-row { display: flex; gap: 8px; }
+.sc-row .btn { flex: 1; }
+.sc-manual { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border, #ddd); border-radius: 12px; }
+.sc-err { color: var(--danger); }
+.sc-recent { border: 1px solid var(--border, #ddd); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.sc-recent-h { display: flex; justify-content: space-between; }
+.sc-recent-i { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px dashed var(--border, #ddd); padding-top: 4px; }
+.sc-tag { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 99px; background: var(--danger-soft); color: var(--danger); }
+.sc-modal { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.5); display: grid; place-items: center; padding: 20px; }
+.sc-modal-box { background: var(--surface, #fff); border-radius: 16px; padding: 18px; max-width: 340px; width: 100%; text-align: center; }
+.sc-scanned { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sc-scanned { flex-direction: row; text-align: left; }
+.sc-scanned small { display: block; }

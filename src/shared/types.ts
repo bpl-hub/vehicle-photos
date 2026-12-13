@@ -1,4 +1,5 @@
 import type { ParcelCheck, ParcelReads } from './plate';
+import type { ScanConfig, ScanRule, ScanSource } from './scan';
 export type Role = 'super_admin' | 'admin' | 'reviewer' | 'operator';
 export const ROLES: Role[] = ['super_admin', 'admin', 'reviewer', 'operator'];
 /** Roles that may log in to the field app and take photo sets (reviewers too, since Dec 2026). */
@@ -29,6 +30,8 @@ export interface WorkflowStep {
   imageSize?: 'normal' | 'small';
   /** Long edge (px) of this step's saved photo. Absent = the global setting (default 1280). */
   imageEdge?: number;
+  /** Parcel-label steps: scan the barcode / QR live before the photo (idea I). */
+  scan?: ScanConfig;
   /** Label per language code. */
   labels: Record<string, string>;
 }
@@ -247,6 +250,8 @@ export interface FieldBootstrap {
     'unknownPlateLabel' | 'defaultLanguage' | 'fallbackLanguage' | 'pinLockEnabled' | 'pinLockMinutes' | 'ocrBlocksDone' | 'keepOriginals' | 'imageDisplayEdge' | 'imageOriginalEdge' | 'cameraMaxEdge' | 'ocrHighRes' | 'welcomeText' | 'reviewEachPhoto' | 'doneSound'
   >;
   driveMode: 'google' | 'demo';
+  /** Saved scan rule sets, for steps linked to one (idea I). Absent when no step is linked. */
+  scanPresets?: Record<string, ScanRule[]>;
   /** False when R2 is not configured: the phone then skips uploading cache copies. */
   cacheEnabled: boolean;
   serverTime: number;
@@ -290,6 +295,8 @@ export interface CompleteImageRequest {
   parcelCodes?: { barcode?: string | null; qr?: string | null } | null;
   /** Parcel-label photo: number typed by the operator when nothing could be decoded. */
   manualParcelNo?: string | null;
+  /** Parcel-label step with live scanning: the number scanned (or typed on the scan screen) before the photo. */
+  scanned?: { value: string; source: ScanSource } | null;
 }
 
 export interface CompleteImageResponse {
@@ -297,6 +304,8 @@ export interface CompleteImageResponse {
   active: boolean;
   status: 'uploaded' | 'superseded';
   uploadedAt: number;
+  /** Server duplicate check of a scanned number: the set ID that already has it. */
+  parcelDuplicate?: string | null;
 }
 
 export interface FinalizeResponse {
@@ -338,7 +347,7 @@ export interface SetRow {
   barCodeSource?: 'none' | 'ocr' | 'device' | 'manual';
   /** Parcel number ("เลขพัสดุ"). */
   parcelNo?: string | null;
-  parcelNoSource?: 'none' | 'auto' | 'manual';
+  parcelNoSource?: 'none' | 'auto' | 'manual' | 'scan';
   /** 'single' / 'conflict' / 'missing' = a person should check it. */
   parcelCheck?: ParcelCheck | null;
   /** What each source read (barcode / QR / printed text). */

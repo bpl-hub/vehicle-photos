@@ -36,7 +36,7 @@ export async function decodeSlipBarcode(blob: Blob, timeoutMs = 800): Promise<st
  */
 type ParcelCodes = { barcode: string | null; qr: string | null };
 let zxing: Promise<typeof import('zxing-wasm/reader')> | null = null;
-function loadZxing() {
+export function loadZxing() {
   zxing ??= (async () => {
     const [mod, wasm] = await Promise.all([import('zxing-wasm/reader'), import('zxing-wasm/reader/zxing_reader.wasm?url')]);
     mod.prepareZXingModule({ overrides: { locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? wasm.default : prefix + path) } });
