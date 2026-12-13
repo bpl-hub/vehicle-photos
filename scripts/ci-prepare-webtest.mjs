@@ -20,8 +20,15 @@ if (!db) throw new Error('Could not find or create the test D1 database.');
 cfg = cfg.replace('00000000-0000-0000-0000-000000000002', db.uuid);
 console.log('Test D1 database:', db.uuid);
 
-// The emulated Drive keeps photos in R2, so the test site needs its own bucket.
-const list = sh('npx wrangler r2 bucket list');
-if (!list.includes(NAME)) sh(`npx wrangler r2 bucket create ${NAME}`);
-console.log('Test R2 bucket ready.');
+// The emulated Drive keeps photos in R2 when the account has it, otherwise in the test D1.
+try {
+  const list = sh('npx wrangler r2 bucket list');
+  if (!list.includes(NAME)) sh(`npx wrangler r2 bucket create ${NAME}`);
+  console.log('Test R2 bucket ready.');
+} catch {
+  console.log('R2 is not enabled on this account: test photos are kept in the test D1 instead.');
+  const block = /\n      "r2_buckets": \[\{ "binding": "CACHE", "bucket_name": "vehicle-photos-webtest" \}\],/;
+  if (!block.test(cfg)) throw new Error('Could not remove the test R2 binding from wrangler.jsonc');
+  cfg = cfg.replace(block, '');
+}
 writeFileSync('wrangler.jsonc', cfg);

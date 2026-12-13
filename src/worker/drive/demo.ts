@@ -103,7 +103,7 @@ export class DemoDrive implements DriveClient {
     if (!s) return null;
     if (s.file_id) return { id: s.file_id as string, name: s.name as string, size: body.byteLength };
     const fileId = `demo-${crypto.randomUUID()}`;
-    await env.CACHE!.put(`demo-drive/${fileId}`, body, { httpMetadata: { contentType: s.mime_type } });
+    await demoPut(env, fileId, body, s.mime_type);
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO demo_drive_files (id, name, parent_id, mime_type, size, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -115,9 +115,9 @@ export class DemoDrive implements DriveClient {
 
   async download(id: string) {
     this.log('download', id);
-    const obj = await this.env.CACHE!.get(`demo-drive/${id}`);
+    const obj = await demoGet(this.env, id);
     if (!obj) throw new Error('Drive download 404');
-    return new Response(obj.body, { headers: { 'Content-Type': obj.httpMetadata?.contentType ?? 'image/jpeg' } });
+    return new Response(obj.body, { headers: { 'Content-Type': obj.type } });
   }
 
   async shareWithUser(id: string, email: string, role: 'reader' | 'writer') {
@@ -150,4 +150,24 @@ export class DemoDrive implements DriveClient {
   folderUrl(id: string) {
     return `/api/admin/demo-drive/folders/${encodeURIComponent(id)}`;
   }
+}
+
+/** Emulated Drive bytes: R2 when the account has it, otherwise D1 (the test site runs without R2). */
+async function demoPut(env: Env, fileId: string, body: ArrayBuffer, mime: string) {
+  if (env.CACHE) {
+    await env.CACHE.put(`demo-drive/${fileId}`, body, { httpMetadata: { contentType: mime } });
+    return;
+  }
+  await env.DB.prepare(`INSERT OR REPLACE INTO demo_drive_blobs (id, mime_type, data) VALUES (?, ?, ?)`).bind(fileId, mime, body).run();
+}
+
+export async function demoGet(env: Env, fileId: string): Promise<{ body: BodyInit; type: string } | null> {
+  if (env.CACHE) {
+    const obj = await env.CACHE.get(`demo-drive/${fileId}`);
+    return obj ? { body: obj.body, type: obj.httpMetadata?.contentType ?? 'image/jpeg' } : null;
+  }
+  const r = await env.DB.prepare(`SELECT mime_type, data FROM demo_drive_blobs WHERE id = ?`).bind(fileId).first<{ mime_type: string; data: ArrayBuffer | number[] }>();
+  if (!r) return null;
+  const bytes = r.data instanceof ArrayBuffer ? new Uint8Array(r.data) : new Uint8Array(r.data);
+  return { body: bytes, type: r.mime_type };
 }

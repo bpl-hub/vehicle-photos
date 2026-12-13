@@ -49,6 +49,7 @@ import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionConfigu
 import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
+import { demoGet } from '../drive/demo';
 import { buildAuthUrl, clearToken, exchangeCode, loadToken, oauthRedirectUri, saveToken } from '../drive/google';
 import { syncProfileFolderName, syncRoundFolderName } from '../drive/folders';
 import { publicIdFromSeq } from '../../shared/names';
@@ -1333,7 +1334,7 @@ admin.get('/demo-drive/folders/:id', requirePermission('sets.view'), async (c) =
 
 admin.get('/demo-drive/files/:id', requirePermission('sets.view'), async (c) => {
   if (!isDemo(c.env)) throw notFound();
-  const obj = await c.env.CACHE!.get(`demo-drive/${c.req.param('id')}`);
+  const obj = await demoGet(c.env, c.req.param('id'));
   if (!obj) throw notFound();
-  return new Response(obj.body, { headers: { 'Content-Type': 'image/jpeg' } });
+  return new Response(obj.body, { headers: { 'Content-Type': obj.type } });
 });
