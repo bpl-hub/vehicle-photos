@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ม็อกอัป สลับรูปแบบการถ่ายที่หน้างาน</title><style>
+:root{--red:#7b1113;--red2:#a31f22;--bg:#f4ebdc;--card:#fffaf0;--ink:#2b1a14;--mut:#7a6a5c;--ok:#d9efd9;--line:#e3d5c0}
+*{box-sizing:border-box}
+body{margin:0;background:#e9e2d6;font-family:"Noto Sans Thai","Sarabun",system-ui,sans-serif;color:var(--ink);padding:16px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 6px}
+.note{color:var(--mut);font-size:13px;margin:0 0 14px}
+.row{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;margin-bottom:28px}
+.col{width:290px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:99px;margin-bottom:6px}
+.t-bad{background:#f6d6d6;color:#8a1a1a}.t-ok{background:#d6ecd6;color:#1d5a1d}.t-rec{background:#ffe9a8;color:#6a4b00}
+.cap{font-size:12.5px;color:var(--mut);margin:8px 2px 0;min-height:54px}
+.phone{width:290px;height:600px;border:8px solid #1b1b1b;border-radius:34px;background:var(--bg);overflow:hidden;position:relative;display:flex;flex-direction:column}
+.phone.scroll{overflow-y:auto}
+.hdr{background:var(--red);color:#fff;padding:12px 12px 10px;display:flex;align-items:center;gap:6px;font-weight:700;font-size:14px;flex:none;border-bottom:3px dotted #d9a84a}
+.hdr b{flex:1}.pill{background:#d9efd9;color:#1d5a1d;border-radius:99px;font-size:10px;padding:2px 8px}
+.menu{background:#fff;color:#000;border-radius:8px;width:26px;height:24px;text-align:center;line-height:24px}
+.steps{display:flex;gap:6px;padding:8px 10px 0;flex:none}
+.step{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:5px 7px;font-size:11px}
+.step.on{background:#f1d9cf;border-color:#b5504c;font-weight:700}
+.card{margin:8px 10px 10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px;display:flex;flex-direction:column;gap:7px;flex:1;min-height:0}
+.prog{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}
+.bar{height:4px;background:#eadfcf;border-radius:9px}.bar i{display:block;height:100%;width:50%;background:var(--red2);border-radius:9px}
+.title{font-size:22px;font-weight:700;margin:0}
+.cam{border-radius:14px;background:linear-gradient(160deg,#6b5b4a,#2d2a27 60%,#8a6e55);position:relative;overflow:hidden;color:#fff}
+.cam.tall{height:330px;flex:none}.cam.fit{flex:1;min-height:0}
+.cam .zoom{position:absolute;left:6px;right:6px;bottom:6px;background:#0008;border-radius:12px;padding:5px;display:flex;gap:5px;align-items:center;font-size:10px}
+.zoom span{border:1px solid #fff9;border-radius:99px;padding:3px 7px}
+.cam .flash{position:absolute;top:6px;right:6px;background:#fffd;color:#000;border-radius:9px;font-size:10px;padding:3px 8px}
+.cam .mini{position:absolute;left:8px;top:8px;width:46px;height:46px;border-radius:9px;border:2px solid #fff;background:linear-gradient(135deg,#c9b79a,#e8dcc6);color:#1d5a1d;font-size:11px;text-align:center;line-height:42px;font-weight:700}
+.saved{display:flex;gap:8px;align-items:center;font-size:11px}
+.thumb{width:44px;height:44px;border-radius:8px;background:linear-gradient(135deg,#c9b79a,#e8dcc6);flex:none}
+.chip{background:var(--ok);color:#1d5a1d;border-radius:99px;padding:2px 9px;font-weight:700;display:inline-block}
+.btn{border:1px solid var(--line);background:#fff;border-radius:12px;padding:9px;text-align:center;font-size:12px;font-weight:700}
+.btn.p{background:linear-gradient(#a82326,#8c171a);color:#fff;font-size:15px;padding:13px;border:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.acts{display:flex;flex-direction:column;gap:6px;margin-top:auto}
+.sticky{position:sticky;bottom:0;background:var(--card);padding:8px 10px 10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px;margin-top:auto}
+.fold{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(transparent,#7b1113cc);color:#fff;font-size:11px;text-align:center;padding:22px 6px 8px;pointer-events:none}
+.shutter{position:absolute;left:0;right:0;bottom:36px;display:flex;justify-content:space-around;align-items:center}
+.shutter .ic{width:38px;height:38px;border-radius:50%;background:#0007;border:1px solid #fff9;font-size:10px;display:grid;place-items:center;text-align:center;line-height:1.1}
+.shutter .big{width:62px;height:62px;border-radius:50%;background:#fff;border:5px solid #a31f22;box-shadow:0 0 0 3px #fff8}
+.sw2{display:flex;background:#fff3;border:1px solid #fff8;border-radius:99px;padding:2px;font-size:10px;font-weight:700;gap:1px}
+.sw2 span{padding:3px 7px;border-radius:99px;color:#fff}.sw2 .on{background:#fff;color:var(--red)}
+.hl{outline:2px solid #ff4d4d;outline-offset:2px;border-radius:99px}
+.lg{width:26px;height:24px;background:#a31f22;border:1px solid #f0b3b3;border-radius:6px;text-align:center;line-height:22px;font-size:13px}
+.native{flex:1;min-height:0;border-radius:14px;border:2px dashed #cdbfae;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--mut);font-size:12px;text-align:center;padding:14px}
+.big2{width:62px;height:62px;border-radius:50%;background:#fff;border:5px solid #a31f22;box-shadow:0 0 0 3px #fff8}
+.chk{background:#111;flex:1;display:flex;flex-direction:column;color:#fff;min-height:0}
+.chk .h{padding:12px;font-weight:700;font-size:13px}.chk .img{flex:1;margin:0 10px;border-radius:12px;background:linear-gradient(150deg,#c9b79a,#7f6a52 60%,#d8c8ae)}
+.chk .a{display:grid;grid-template-columns:1fr 1.3fr;gap:8px;padding:12px}
+.stf{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin:0 0 22px}
+.stf .hd{width:290px}.stf .hdr{border-radius:12px;border:0}
+.stf p{font-size:12.5px;margin:6px 2px;color:var(--mut)}
+.box{max-width:760px;margin:0 auto 24px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 18px;font-size:14px;line-height:1.7}
+.seg{display:flex;background:#fff3;border:1px solid #fff8;border-radius:99px;padding:2px;gap:1px;font-size:11px;font-weight:700}
+.seg button{border:0;background:transparent;color:#fff;border-radius:99px;padding:3px 9px;font:inherit;cursor:pointer}
+.seg button.on{background:#fff;color:var(--red)}
+.hl{outline:2px solid #ff4d4d;outline-offset:2px;border-radius:99px}
+.stage{display:flex;flex-wrap:wrap;gap:22px;justify-content:center;align-items:flex-start}
+.ctl{display:flex;gap:8px;margin:8px 0;justify-content:center}.ctl button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}
+.side{width:290px;font-size:13.5px;line-height:1.7}
+.side .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.lg{width:26px;height:24px;background:#a31f22;border:1px solid #f0b3b3;border-radius:6px;text-align:center;line-height:22px;font-size:13px}
+.pf{background:#fff;color:var(--red);border-radius:99px;padding:3px 9px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+.pop{position:absolute;top:50px;left:8px;right:8px;background:#fff;color:var(--ink);border-radius:14px;box-shadow:0 8px 24px #0005;z-index:5;padding:8px;font-size:13px}
+.pop h4{margin:2px 6px 6px;font-size:12px;color:var(--mut);font-weight:700}
+.pop .it{padding:9px 10px;border-radius:10px;display:flex;justify-content:space-between;cursor:pointer}
+.pop .it:hover{background:#f6ecdd}.pop .it.on{background:#f1d9cf;font-weight:700}
+.pop .it small{color:var(--mut)}
+.blk{background:#fff4d6;color:#6a4b00;border-radius:10px;padding:8px 10px;font-size:12px;margin:2px 4px 0}
+.shade{position:absolute;inset:0;background:#0003;z-index:4}
+.lg{width:26px;height:24px;background:#a31f22;border:1px solid #f0b3b3;border-radius:6px;text-align:center;line-height:22px;font-size:13px}
+.stage{display:flex;flex-wrap:wrap;gap:22px;justify-content:center;align-items:flex-start}
+.side{width:300px;font-size:13.5px;line-height:1.7}.side .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.ctl{display:flex;gap:8px;margin:0 0 8px;justify-content:center;flex-wrap:wrap}.ctl button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}
+</style></head><body>
+<h1>สลับ "รูปแบบการถ่าย" ที่หน้างาน (ฉบับร่าง)</h1>
+<p class="note">กดชื่อรูปแบบที่หัวหน้า (กรอบแดง) ในมือถือ · ผู้ดูแล/ผู้ดูแลสูงสุดเท่านั้นที่เห็น</p>
+<div class="stage">
+ <div class="col"><div class="ctl"><button id="a0">จำลอง: ยังไม่มีชุดค้าง</button><button id="a1">จำลอง: มีชุดถ่ายค้างอยู่</button></div>
+ <div class="phone" id="ph"></div><p class="cap" id="cap"></p></div>
+ <div class="side">
+  <div class="box"><b>ผู้ดูแล / ผู้ดูแลสูงสุด</b><br>เห็นชื่อรูปแบบที่หัวหน้า กดแล้วเลือกรูปแบบอื่นได้ ขั้นตอนถ่ายเปลี่ยนตามรูปแบบนั้น</div>
+  <div class="hdr" style="border-radius:12px;border:0;margin-bottom:6px"><b>ถ่ายรูปรถ</b><span class="lg">蓉</span><span class="pill">ออนไลน์</span><span class="menu">☰</span></div>
+  <div class="box"><b>พนักงานทั่วไป / ผู้ตรวจ</b><br>ไม่เห็นปุ่ม ใช้รูปแบบที่ถูกตั้งให้ใน "สมาชิกและสิทธิ์" เหมือนเดิม</div>
+ </div>
+</div>
+<script>
+const P={INBOUND:['ป้ายทะเบียน','ใบบาร์ (ซูม)','ด้านหลังรถ'],'รปภ':['หน้ารถ','ป้ายทะเบียน'],OUTBOUD:['ป้ายทะเบียน','ด้านข้างซ้าย','ด้านข้างขวา','ใบนำออก'],NODATA:['ป้ายทะเบียน'],OSBPL:['ใบบาร์ (ซูม)','กล่องพัสดุ']};
+const N={INBOUND:5,'รปภ':0,OUTBOUD:0,NODATA:1,OSBPL:1};
+let cur='INBOUND',open=false,busy=false;
+function render(){
+ const st=P[cur].map((s,i)=>`<div class="step ${i?'':'on'}">${i+1} ${s} ○</div>`).slice(0,2).join('');
+ const pop=open?`<div class="shade" onclick="open=false;render()"></div><div class="pop"><h4>รูปแบบการถ่าย</h4>
+ ${busy?'<div class="blk">มีชุดที่ถ่ายค้างอยู่ ต้องกดเสร็จสิ้นหรือยกเลิกชุดก่อนจึงจะสลับได้</div>':''}
+ ${Object.keys(P).map(k=>`<div class="it ${k===cur?'on':''}" onclick="pick('${k}')"><span>${k}</span><small>${P[k].length} ขั้นตอน</small></div>`).join('')}</div>`:'';
+ ph.innerHTML=`<div class="hdr"><b>ถ่ายรูปรถ</b><span class="pf hl" onclick="open=!open;render()">${cur} ▾</span><span class="lg">蓉</span><span class="pill">ออนไลน์</span><span class="menu">☰</span></div>
+ <div class="steps">${st}</div>
+ <div class="card"><div class="prog"><span>ขั้นตอนที่ 1 จาก ${P[cur].length}</span><span>บังคับ</span></div><div class="bar"><i></i></div>
+ <p class="title" style="font-size:19px">${P[cur][0]}</p>
+ <div class="cam fit"><span class="flash">ไฟ</span><div class="zoom" style="bottom:100px"><span>1×</span><span>2×</span><span>3×</span><span>5×</span></div>
+ <div class="shutter" style="bottom:14px"><div class="ic">อัป<br>โหลด</div><div class="big"></div><div class="ic">กล้อง<br>มือถือ</div></div></div></div>${pop}`;
+ cap.textContent='รูปแบบตอนนี้: '+cur+' · '+P[cur].length+' ขั้นตอน';
+}
+function pick(k){if(busy)return;cur=k;open=false;render()}
+a0.onclick=()=>{busy=false;render()};a1.onclick=()=>{busy=true;open=true;render()};
+const hlcss=document.createElement('style');hlcss.textContent='.hl{outline:2px solid #ff4d4d;outline-offset:2px}';document.head.append(hlcss);
+render();
+</script></body></html>
