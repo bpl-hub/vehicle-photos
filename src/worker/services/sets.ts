@@ -14,7 +14,8 @@ import type { DriveClient } from '../drive/types';
 /** Load a set and enforce that the caller may see it given hidden/removed state. */
 export async function loadVisibleSet(env: Env, user: AuthUser, id: string) {
   const r = await env.DB.prepare(
-    `SELECT r.*, u.display_name AS operator_name FROM rounds r JOIN users u ON u.id = r.operator_id WHERE r.id = ?`,
+    `SELECT r.*, u.display_name AS operator_name, ws.display_name AS work_status_by_name
+     FROM rounds r JOIN users u ON u.id = r.operator_id LEFT JOIN users ws ON ws.id = r.work_status_by WHERE r.id = ?`,
   )
     .bind(id)
     .first<any>();

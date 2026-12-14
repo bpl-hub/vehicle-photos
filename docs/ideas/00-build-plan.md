@@ -14,7 +14,7 @@
 | `g-chinese-theme-wuhou.md` | ธีมจีนศาลเจ้าอู่โหว (สี ฟอนต์ ลวดลาย ไม่เปลี่ยนการทำงาน) | ✅ อยู่ใน main (6435c03) รอ Deploy | ไม่มี migration · ไม่มี migration · ชนไฟล์ `theme.css`/`field.css`/`admin.css` กับทุกเรื่อง ให้ทำเมื่อไม่มี PR ค้าง |
 | `h-web-hongya.md` | หน้าเว็บแดชบอร์ดธีมหงหยาต้ง + ปุ่ม/การ์ดแบบเกม + เป้าทีม + มาสคอตม้า (เฉพาะเว็บ ต่อยอดธีม G) | ✅ อยู่ใน main รอ Deploy | ไม่มี migration (ใช้ `settings`) · ชนไฟล์ `History.tsx`/`admin.css` กับเรื่องที่แก้หน้าประวัติ |
 | `i-scan-step.md` | สแกนบาร์โค้ด/QR สดก่อนถ่ายรูป (กฎล็อกรูปแบบหลายข้อ + ชุดกฎ + ข้ามสแกนแล้ว OCR เดิม + กรอกเองเมื่อสแกนผิด + จิ้งจอก 3 อารมณ์) | 🔨 สร้างแล้ว รอลองบน webtest + merge | ไม่มี migration ถ้าเก็บค่าใน JSON ของ step/settings · แตะ `types.ts` `WorkflowConfig.tsx` `CaptureView.tsx` `camera.tsx` `barcode.ts` `parcelcheck.ts` · ต้องสแกนป้ายจริงยืนยันก่อนตั้งกฎ |
-| `j-work-status.md` | สถานะงาน dropdown (PMD/AAA/ลูกค้า) คอลัมน์ใหม่ในหน้าประวัติ + สวิตช์ต่อรูปแบบ + ส่งออก | ⏳ รอทำ (ม็อกอัปเลือกแล้ว แบบ B) | migration ใหม่ `0019_work_status` · สิทธิ์ใหม่ `sets.workStatus` (ผู้ตรวจสอบขึ้นไป) · ชนไฟล์ `History.tsx` `WorkflowConfig.tsx` `exports.ts` `history.ts` |
+| `j-work-status.md` | สถานะงาน dropdown (PMD/AAA/ลูกค้า) คอลัมน์ใหม่ในหน้าประวัติ + สวิตช์ต่อรูปแบบ + ส่งออก | 🔨 สร้างแล้ว รอ merge + Deploy | migration `0019_work_status` · สิทธิ์ใหม่ `sets.workStatus` (ผู้ตรวจสอบขึ้นไป) · ชนไฟล์ `History.tsx` `WorkflowConfig.tsx` `exports.ts` `history.ts` |
 ก่อนเริ่มให้ถามเจ้าของ 1 บรรทัดว่า A/B/C ที่อยู่ใน main ถูก Deploy ขึ้นจริงแล้วหรือยัง (ผมตรวจไม่ได้จากรีโป)
 
 ## ลำดับที่แนะนำ

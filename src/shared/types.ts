@@ -352,6 +352,10 @@ export interface SetRow {
   parcelCheck?: ParcelCheck | null;
   /** What each source read (barcode / QR / printed text). */
   parcelReads?: ParcelReads | null;
+  /** "สถานะงาน" code (src/shared/workstatus.ts); shown only for profiles with the switch on. */
+  workStatus?: string | null;
+  workStatusAt?: number | null;
+  workStatusByName?: string | null;
 }
 
 /** A shared history filter card ("การ์ดตัวกรอง"): a named set of capture profiles. */

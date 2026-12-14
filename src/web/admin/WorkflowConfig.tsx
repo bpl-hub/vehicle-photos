@@ -10,11 +10,13 @@ import { formatBangkok } from '../../shared/time';
 import { ScanSettings } from './ScanSettings';
 import { DEFAULT_SCAN, sanitizeScan, type ScanRule } from '../../shared/scan';
 
-type Profile = { id: string; name: string; user_count: number; current_version: number | null };
+type Profile = { id: string; name: string; user_count: number; current_version: number | null; workStatusEnabled?: boolean };
 
 export function WorkflowConfig() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profileId, setProfileId] = useState('default');
+  /** A profile is loading: the "ใช้สถานะงาน" switch waits, so it never changes the previous profile. */
+  const [switching, setSwitching] = useState(false);
   const [current, setCurrent] = useState<WorkflowVersion | null>(null);
   const [versions, setVersions] = useState<any[]>([]);
   const [steps, setSteps] = useState<WorkflowStep[]>([]);
@@ -65,7 +67,9 @@ export function WorkflowConfig() {
     if (pid === profileId) return;
     if (dirty && !confirm('มีขั้นตอนที่แก้ไว้แต่ยังไม่ได้เผยแพร่ เปลี่ยนรูปแบบแล้วการแก้ไขจะหาย ต้องการเปลี่ยนไหม?')) return;
     setMsg(null);
+    setSwitching(true);
     await load(pid).catch((e) => setMsg({ ok: false, text: e.message }));
+    setSwitching(false);
   }
 
   async function addProfile() {
@@ -86,6 +90,16 @@ export function WorkflowConfig() {
     try {
       await api('PATCH', `/api/admin/workflows/${profileId}`, { name: name.trim() });
       await load();
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    }
+  }
+
+  /** "ใช้สถานะงาน" switch: the สถานะงาน column in history for this profile's sets. Values are kept when off. */
+  async function setWorkStatusEnabled(on: boolean) {
+    try {
+      await api('PATCH', `/api/admin/workflows/${profileId}`, { workStatusEnabled: on });
+      setProfiles((ps) => ps.map((p) => (p.id === profileId ? { ...p, workStatusEnabled: on } : p)));
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     }
@@ -163,6 +177,17 @@ export function WorkflowConfig() {
           <span style={{ flex: 1 }} />
           <button className="btn btn-sm" onClick={() => void renameProfile()}>เปลี่ยนชื่อ</button>
           {profileId !== 'default' && <button className="btn btn-sm btn-danger" onClick={() => void archiveProfile()}>ลบรูปแบบนี้</button>}
+        </div>
+        <div className="work-status-switch">
+          <label className="checkbox">
+            <input type="checkbox" checked={!!profile?.workStatusEnabled} disabled={switching} onChange={(e) => void setWorkStatusEnabled(e.target.checked)} />
+            <strong>ใช้สถานะงาน</strong>
+          </label>
+          <div className="small muted">
+            หน้าประวัติชุดรูปจะมีคอลัมน์ “สถานะงาน” ให้เลือก: อยู่ระหว่าง PMD ตรวจสอบ · รอตีกลับ AAA · รอตีกลับให้ลูกค้า
+            <br />
+            ผู้ตรวจสอบขึ้นไปเปลี่ยนได้ · ปิดสวิตช์แล้วสถานะที่เลือกไว้ยังเก็บอยู่ แค่ไม่แสดง
+          </div>
         </div>
       </section>
       <div className="split">

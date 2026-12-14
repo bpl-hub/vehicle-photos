@@ -2,6 +2,7 @@ import { formatBangkok } from '../../shared/time';
 import type { ExportFormat } from '../../shared/exports';
 import { api } from '../shared/api';
 import { writeImagePdf, type PdfPage } from './pdf';
+import { workStatusText } from '../../shared/workstatus';
 
 export interface ExportSet {
   id: string;
@@ -11,6 +12,8 @@ export interface ExportSet {
   barCode?: string | null;
   parcelNo?: string | null;
   workflowId?: string;
+  /** "สถานะงาน" code; exported only for profiles with the switch on. */
+  workStatus?: string | null;
   operator: { name: string };
   activeCount: number;
   requiredCount: number;
@@ -46,19 +49,21 @@ export async function exportSets(
   profileNames: Record<string, string>,
   onProgress: (done: number, total: number) => void,
   signal: AbortSignal,
+  /** Profiles with "ใช้สถานะงาน" on: their sets get the สถานะงาน cell. */
+  workStatusProfiles: ReadonlySet<string> = new Set(),
 ): Promise<ExportResult> {
   const res = await api<{ exportId: string; sets: ExportSet[]; remainingToday: number }>('POST', '/api/admin/exports', { setIds, format });
   const { exportId, sets } = res;
   const stamp = formatBangkok(Date.now()).replace(/[: ]/g, '-');
   if (format === 'csv') {
-    download(new Blob(['﻿' + buildCsv(sets, profileNames)], { type: 'text/csv;charset=utf-8' }), `photo-sets_${stamp}.csv`);
+    download(new Blob(['﻿' + buildCsv(sets, profileNames, workStatusProfiles)], { type: 'text/csv;charset=utf-8' }), `photo-sets_${stamp}.csv`);
     return { skipped: 0, remainingToday: res.remainingToday };
   }
   const thumbs = await fetchThumbs(exportId, sets, onProgress, signal);
   let skipped = 0;
   for (const s of sets) for (const st of s.steps) if (st.image && !thumbs.has(st.image.id)) skipped++;
   try {
-    if (format === 'excel') download(await buildExcel(sets, thumbs, profileNames, skipped), `photo-sets_${stamp}.xlsx`);
+    if (format === 'excel') download(await buildExcel(sets, thumbs, profileNames, skipped, workStatusProfiles), `photo-sets_${stamp}.xlsx`);
     else download(await buildPdf(sets, thumbs, profileNames, skipped, signal), `photo-sets_${stamp}.pdf`);
   } finally {
     for (const t of thumbs.values()) t.bitmap.close();
@@ -127,8 +132,13 @@ export function csvCell(v: unknown): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function buildCsv(sets: ExportSet[], profileNames: Record<string, string>): string {
-  const head = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', 'จำนวนรูป', 'สถานะ', 'ลิงก์โฟลเดอร์ Drive'];
+/** "สถานะงาน" cell: the Thai label, or '' (not set, or the profile has the switch off). */
+export function exportWorkStatus(s: ExportSet, workStatusProfiles: ReadonlySet<string>): string {
+  return workStatusProfiles.has(s.workflowId ?? 'default') ? workStatusText(s.workStatus) : '';
+}
+
+export function buildCsv(sets: ExportSet[], profileNames: Record<string, string>, workStatusProfiles: ReadonlySet<string> = new Set()): string {
+  const head = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', 'สถานะงาน', 'จำนวนรูป', 'สถานะ', 'ลิงก์โฟลเดอร์ Drive'];
   const rows = sets.map((s) => [
     formatBangkok(s.startedAt),
     s.publicId,
@@ -137,6 +147,7 @@ export function buildCsv(sets: ExportSet[], profileNames: Record<string, string>
     s.barCode ?? '',
     s.parcelNo ?? '',
     s.operator.name,
+    exportWorkStatus(s, workStatusProfiles),
     `${s.activeCount}/${s.requiredCount}`,
     statusText(s.status),
     absUrl(s.driveUrl),
@@ -148,7 +159,13 @@ export function buildCsv(sets: ExportSet[], profileNames: Record<string, string>
 const IMG_W = 160;
 const IMG_H = 120;
 
-async function buildExcel(sets: ExportSet[], thumbs: Map<string, Thumb>, profileNames: Record<string, string>, skipped: number): Promise<Blob> {
+async function buildExcel(
+  sets: ExportSet[],
+  thumbs: Map<string, Thumb>,
+  profileNames: Record<string, string>,
+  skipped: number,
+  workStatusProfiles: ReadonlySet<string>,
+): Promise<Blob> {
   const mod: any = await import('exceljs/dist/exceljs.min.js');
   const ExcelJS = mod.default ?? mod;
   const wb = new ExcelJS.Workbook();
@@ -158,8 +175,8 @@ async function buildExcel(sets: ExportSet[], thumbs: Map<string, Thumb>, profile
   // One image column per step label (sets may come from different workflow versions).
   const stepLabels: string[] = [];
   for (const s of sets) for (const st of s.steps) if (!stepLabels.includes(st.label)) stepLabels.push(st.label);
-  const fixed = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', 'จำนวนรูป', 'สถานะ'];
-  const widths = [22, 14, 16, 24, 14, 18, 20, 10, 12];
+  const fixed = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', 'สถานะงาน', 'จำนวนรูป', 'สถานะ'];
+  const widths = [22, 14, 16, 24, 14, 18, 20, 22, 10, 12];
   ws.columns = [
     ...fixed.map((h, i) => ({ header: h, key: `c${i}`, width: widths[i] })),
     ...stepLabels.map((h) => ({ header: h, key: `s:${h}`, width: IMG_W / 7 + 2 })),
@@ -179,6 +196,7 @@ async function buildExcel(sets: ExportSet[], thumbs: Map<string, Thumb>, profile
       s.barCode ?? '',
       s.parcelNo ?? '',
       s.operator.name,
+      exportWorkStatus(s, workStatusProfiles),
       `${s.activeCount}/${s.requiredCount}`,
       statusText(s.status),
     ];
