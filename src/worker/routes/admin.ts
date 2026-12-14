@@ -47,6 +47,7 @@ import { processJobs } from '../services/maintenance';
 import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound, trashSelected } from '../services/drivetrash';
 import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionConfigured, visionPeriod, visionUsage } from '../services/ocr';
 import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
+import { isWorkStatus } from '../../shared/workstatus';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
 import { demoGet } from '../drive/demo';
@@ -176,6 +177,10 @@ function parseHistoryQuery(q: Record<string, string>): HistoryQuery {
   if (q.plate) {
     if (!['missing', 'unsure', 'nobar', 'parcelcheck'].includes(q.plate)) throw badRequest('Invalid plate filter.');
     out.plate = q.plate as HistoryQuery['plate'];
+  }
+  if (q.workStatus) {
+    if (q.workStatus !== 'none' && !isWorkStatus(q.workStatus)) throw badRequest('Invalid work status filter.');
+    out.workStatus = q.workStatus as HistoryQuery['workStatus'];
   }
   if (q.status) {
     if (!['finalized', 'open', 'abandoned', 'all'].includes(q.status)) throw badRequest('Invalid status filter.');
@@ -345,6 +350,28 @@ admin.put('/sets/:id/parcel', requirePermission('sets.editPlate'), async (c) => 
   await setParcelManual(c.env, id, clean);
   await audit(c.env, c.get('user'), 'set.parcel_corrected', { type: 'set', id }, { from: r.parcel_no ?? null, to: clean || null }, clientIp(c));
   return c.json({ ok: true, parcelNo: clean || null });
+});
+
+/** "สถานะงาน" of one set (null = ยังไม่ระบุ). Only for profiles with the switch on. */
+admin.put('/sets/:id/work-status', requirePermission('sets.workStatus'), async (c) => {
+  const { status } = await readJson<{ status: string | null }>(c);
+  if (status != null && !isWorkStatus(status)) throw badRequest('ไม่รู้จักสถานะงานนี้');
+  const id = c.req.param('id');
+  const user = c.get('user');
+  const r = await loadVisibleSet(c.env, user, id);
+  const wf = await c.env.DB.prepare(`SELECT work_status_enabled FROM workflows WHERE id = ?`)
+    .bind(r.workflow_id ?? 'default')
+    .first<{ work_status_enabled: number }>();
+  if (!wf?.work_status_enabled) throw badRequest('รูปแบบการถ่ายของชุดนี้ไม่ได้เปิด "ใช้สถานะงาน"');
+  const now = Date.now();
+  const next = status ?? null;
+  if ((r.work_status ?? null) !== next) {
+    await c.env.DB.prepare(`UPDATE rounds SET work_status = ?, work_status_at = ?, work_status_by = ? WHERE id = ?`)
+      .bind(next, now, user.id, id)
+      .run();
+    await audit(c.env, user, 'set.work_status', { type: 'set', id }, { from: r.work_status ?? null, to: next }, clientIp(c), now);
+  }
+  return c.json({ ok: true, workStatus: next, workStatusAt: now, workStatusByName: user.displayName });
 });
 
 admin.put('/sets/:id/plate', requirePermission('sets.editPlate'), async (c) => {
@@ -540,8 +567,14 @@ admin.post('/workflows', requirePermission('config.edit'), async (c) => {
 
 admin.patch('/workflows/:id', requirePermission('config.edit'), async (c) => {
   const id = c.req.param('id');
-  const { name } = await readJson<{ name: string }>(c);
+  const { name, workStatusEnabled } = await readJson<{ name?: string; workStatusEnabled?: boolean }>(c);
   if (!(await profileExists(c.env, id))) throw notFound('ไม่พบรูปแบบการถ่ายนี้');
+  // "ใช้สถานะงาน" switch only (no rename): values already chosen are kept when it is turned off.
+  if (name === undefined && typeof workStatusEnabled === 'boolean') {
+    await c.env.DB.prepare(`UPDATE workflows SET work_status_enabled = ? WHERE id = ?`).bind(workStatusEnabled ? 1 : 0, id).run();
+    await audit(c.env, c.get('user'), 'workflow_profile.work_status', { type: 'workflow', id }, { enabled: workStatusEnabled }, clientIp(c));
+    return c.json({ ok: true });
+  }
   await c.env.DB.prepare(`UPDATE workflows SET name = ? WHERE id = ?`).bind(str(name, 'name', { min: 1, max: 40 }), id).run();
   // The profile's Drive folder follows the new name (same folder, same links).
   try {

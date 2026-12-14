@@ -13,6 +13,8 @@ export const PERMISSIONS = {
   'sets.hide': ['super_admin', 'admin'],
   /** Hide / unhide a WHOLE set from the list ("✓ ซ่อน" = checked). Owner 2026-12-11: reviewers too. */
   'sets.check': ['super_admin', 'admin', 'reviewer'],
+  /** Change a set's "สถานะงาน" (NODATA/OSBPL follow-up). Owner 2026-12-14: reviewers too. */
+  'sets.workStatus': ['super_admin', 'admin', 'reviewer'],
   'sets.remove': ['super_admin', 'admin'],
   'sets.restore': ['super_admin'],
   'sets.editPlate': ['super_admin', 'admin'],

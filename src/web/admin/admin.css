@@ -437,3 +437,17 @@ html.vp-idle .hy, html.vp-idle .hy *, html.vp-idle .btn-game::after { animation-
 .scan-pass { color: var(--ok); }
 .scan-fail { color: var(--danger); }
 .scan-info { background: var(--surface); border-radius: 8px; padding: 8px; }
+
+/* "สถานะงาน" (idea J): dropdown per set for profiles with the switch on. */
+.work-status-cell { min-width: 180px; }
+.work-status {
+  font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 8px; max-width: 210px;
+  border: 1.5px solid var(--border); background: var(--surface); color: inherit;
+}
+.work-status-label { display: inline-block; }
+.work-status.ws-pmd_review { border-color: #d08a1a; background: #fff4dc; color: #8a5400; }
+.work-status.ws-return_aaa { border-color: #3b74c4; background: #e8f0fc; color: #1e4f96; }
+.work-status.ws-return_customer { border-color: #8a4fc0; background: #f3eafc; color: #5d2a8c; }
+.work-status-meta { font-size: 11px; margin-top: 3px; white-space: nowrap; }
+.work-status-switch { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.work-status-switch .small { margin: 4px 0 0 26px; }

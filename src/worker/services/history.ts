@@ -3,6 +3,7 @@ import type { AppSettings, SetListResponse, SetRow } from '../../shared/types';
 import { addDays, bangkokDate } from '../../shared/time';
 import { isParcelNo, normalizeBarCode, normalizeParcelNo, normalizePlate, reverseText } from '../../shared/plate';
 import { can } from '../auth/permissions';
+import type { WorkStatus } from '../../shared/workstatus';
 import { badRequest, forbidden } from '../util';
 import type { DriveClient } from '../drive/types';
 
@@ -26,6 +27,8 @@ export interface HistoryQuery {
   operatorId?: string;
   /** 'missing' = no plate yet ("ไม่ระบุ"); 'unsure' = automatic reading below 80 %. */
   plate?: 'missing' | 'unsure' | 'nobar' | 'parcelcheck';
+  /** "สถานะงาน": one status code, or 'none' = not set yet (only profiles with the switch on). */
+  workStatus?: WorkStatus | 'none';
 }
 
 /**
@@ -104,6 +107,12 @@ export function buildWhere(user: AuthUser, q: HistoryQuery): { sql: string; bind
   else if (q.plate === 'unsure') where.push(`r.plate_source = 'ocr' AND COALESCE(r.plate_confidence, 0) < 0.8`);
   else if (q.plate === 'nobar') where.push(`r.bar_code IS NULL`);
   else if (q.plate === 'parcelcheck') where.push(`r.parcel_check IN ('single', 'conflict', 'missing')`);
+  // Only profiles with the "ใช้สถานะงาน" switch on (a switched-off profile keeps its values hidden).
+  if (q.workStatus) {
+    where.push(q.workStatus === 'none' ? 'r.work_status IS NULL' : 'r.work_status = ?');
+    if (q.workStatus !== 'none') binds.push(q.workStatus);
+    where.push('r.workflow_id IN (SELECT id FROM workflows WHERE work_status_enabled = 1)');
+  }
   if (q.operatorId) {
     where.push('r.operator_id = ?');
     binds.push(q.operatorId);
@@ -185,7 +194,8 @@ export async function listSets(
   // A whole parcel number: make SQLite use the parcel index (it would otherwise walk the
   // started_at index for the ORDER BY and read every set).
   const from = exactParcelSearch(q.q) ? 'rounds r INDEXED BY idx_rounds_parcel_no' : 'rounds r';
-  const rowsSql = `SELECT r.*, u.display_name AS operator_name FROM ${from} JOIN users u ON u.id = r.operator_id
+  const rowsSql = `SELECT r.*, u.display_name AS operator_name, ws.display_name AS work_status_by_name
+    FROM ${from} JOIN users u ON u.id = r.operator_id LEFT JOIN users ws ON ws.id = r.work_status_by
     ${whereSql}${cursorSql} ORDER BY r.started_at ${order}, r.id ${order} LIMIT ?`;
   const countSql = `SELECT COUNT(*) AS n FROM ${from} ${whereSql}`;
 
@@ -252,6 +262,9 @@ export function toSetRow(r: any, settings: AppSettings, drive: Pick<DriveClient,
     parcelNoSource: r.parcel_no_source ?? 'none',
     parcelCheck: r.parcel_check ?? null,
     parcelReads: parseReads(r.parcel_reads),
+    workStatus: r.work_status ?? null,
+    workStatusAt: r.work_status_at ?? null,
+    workStatusByName: r.work_status_by_name ?? null,
     imagesAllowed: !r.drive_trashed_at && (isRecent(r.op_date, settings, now) || settings.imageDisplayMode === 'cache'),
   };
 }
