@@ -381,6 +381,8 @@
 }
 .fa-vf-off-msg { margin: 0; max-width: 28em; }
 .fa-vf-off .fa-vf-round { background: #fff; color: var(--text); border-color: var(--border); }
+/* iPhone browser tab: keep the shutter above Safari's floating tab bar. */
+.fa-ios-tabbar .fa.fa-fit { padding-bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); }
 /* Very short screens (landscape): let the page scroll instead of squeezing the camera. */
 @media (max-height: 480px) {
   .fa.fa-fit { height: auto; min-height: 100dvh; }

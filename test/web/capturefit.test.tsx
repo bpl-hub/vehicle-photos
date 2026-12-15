@@ -93,3 +93,16 @@ describe('capture screen fit (idea L)', () => {
     expect(screen.getByText('SCAN')).toBeTruthy();
   });
 });
+
+import { browserTabBarCoversPage } from '../../src/web/field/viewport';
+
+describe('room for the iPhone browser tab bar', () => {
+  const nav = (userAgent: string, extra: Record<string, unknown> = {}) => ({ userAgent, maxTouchPoints: 5, ...extra }) as unknown as Navigator;
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1';
+  it('iPhone Safari tab: yes · home-screen app: no · Android: no', () => {
+    expect(browserTabBarCoversPage(nav(iphone), false)).toBe(true);
+    expect(browserTabBarCoversPage(nav(iphone, { standalone: true }), false)).toBe(false);
+    expect(browserTabBarCoversPage(nav(iphone), true)).toBe(false);
+    expect(browserTabBarCoversPage(nav('Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile'), false)).toBe(false);
+  });
+});
