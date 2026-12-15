@@ -3,7 +3,7 @@ import { Client, loggedIn, putToDrive, rid, testEnv } from './helpers';
 import { meteredEnv } from './d1meter';
 import { getCurrentWorkflow } from '../../src/worker/services/config';
 
-/** Idea H: history page banner numbers (team totals for today) and the team goal setting. */
+/** Idea H: history page banner numbers (team totals for today). The team goal was removed 2026-12-15. */
 
 let admin: Client;
 let reviewer: Client;
@@ -66,9 +66,7 @@ describe('GET /api/admin/today', () => {
     expect(r.body.complete - before.complete).toBe(2);
     expect(r.body.ocrWaiting - before.ocrWaiting).toBe(2);
     expect(r.body.total).toBe(r.body.complete + r.body.missing);
-    expect(r.body.target).toBe(200);
-    expect(r.body.cutoff).toBe('19:00');
-    expect(Object.keys(r.body).sort()).toEqual(['complete', 'cutoff', 'date', 'missing', 'ocrComputers', 'ocrOnline', 'ocrWaiting', 'target', 'total']);
+    expect(Object.keys(r.body).sort()).toEqual(['complete', 'date', 'missing', 'ocrComputers', 'ocrOnline', 'ocrWaiting', 'total']);
   });
 
   it('reviewers see it too; it reads only today sets', async () => {
@@ -90,24 +88,18 @@ describe('GET /api/admin/today', () => {
   });
 });
 
-describe('PUT /api/admin/team-target', () => {
-  it('admins set the goal and cutoff; 0 = no goal', async () => {
-    let r = await admin.json('PUT', '/api/admin/team-target', { teamTarget: 150, teamCutoff: '18:30' });
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual({ teamTarget: 150, teamCutoff: '18:30' });
-    expect((await admin.json('GET', '/api/admin/today')).body).toMatchObject({ target: 150, cutoff: '18:30' });
-    r = await admin.json('PUT', '/api/admin/team-target', { teamTarget: 0 });
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual({ teamTarget: 0, teamCutoff: '18:30' });
-  });
-
-  it('rejects bad values', async () => {
-    expect((await admin.json('PUT', '/api/admin/team-target', { teamTarget: -1 })).status).toBe(400);
-    expect((await admin.json('PUT', '/api/admin/team-target', { teamTarget: 12.5 })).status).toBe(400);
-    expect((await admin.json('PUT', '/api/admin/team-target', { teamCutoff: '25:00' })).status).toBe(400);
-  });
-
-  it('reviewers cannot change it', async () => {
-    expect((await reviewer.json('PUT', '/api/admin/team-target', { teamTarget: 10 })).status).toBe(403);
+describe('team goal removed (owner 2026-12-15)', () => {
+  it('has no team-target endpoint and old stored goal keys are dropped', async () => {
+    expect((await admin.json('PUT', '/api/admin/team-target', { teamTarget: 150 })).status).toBe(404);
+    await testEnv.DB.prepare(
+      `INSERT INTO settings (key, value, updated_at, updated_by) VALUES ('app', ?1, 0, NULL)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    )
+      .bind(JSON.stringify({ teamTarget: 200, teamCutoff: '19:00' }))
+      .run();
+    const s = (await admin.json('GET', '/api/admin/settings')).body;
+    expect(s).not.toHaveProperty('teamTarget');
+    expect(s).not.toHaveProperty('teamCutoff');
+    expect((await admin.json('PUT', '/api/admin/settings', { welcomeText: 'hi' })).status).toBe(200);
   });
 });

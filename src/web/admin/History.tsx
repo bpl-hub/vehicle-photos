@@ -285,7 +285,6 @@ export function History() {
       )}
       {/* Theme H: the page title lives in the banner (h1). */}
       <HistoryBanner
-        summary={today.summary}
         refreshing={loading}
         onRefresh={() => {
           const c = lastCall.current;
@@ -310,14 +309,7 @@ export function History() {
             : null
         }
       />
-      <TodayCards
-        summary={today.summary}
-        canEditGoal={me.can('config.edit')}
-        onSaveGoal={async (teamTarget, teamCutoff) => {
-          await api('PUT', '/api/admin/team-target', { teamTarget, teamCutoff });
-          await today.refresh(true);
-        }}
-      />
+      <TodayCards summary={today.summary} />
       <div className="page-head">
         <span className="muted small">1 แถว = 1 ชุดรูปที่สมบูรณ์ · เวลาเป็นเวลาประเทศไทย (Asia/Bangkok)</span>
       </div>

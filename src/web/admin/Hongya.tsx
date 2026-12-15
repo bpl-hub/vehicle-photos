@@ -204,19 +204,6 @@ function CarIcon() {
   );
 }
 
-function Lantern({ lit }: { lit: boolean }) {
-  const line = lit ? '#C9A24B' : '#B8A99A';
-  return (
-    <svg viewBox="0 0 24 30" width="22" height="27" aria-hidden focusable="false">
-      <line x1="12" y1="0" x2="12" y2="4" stroke={line} strokeWidth="1.6" />
-      <rect x="8" y="3" width="8" height="3" fill={line} />
-      <ellipse cx="12" cy="14" rx="9" ry="9" fill={lit ? '#D9382E' : '#D8CABB'} />
-      <rect x="8" y="22" width="8" height="2.5" fill={line} />
-      <path d="M12 24v5M9.5 24v4M14.5 24v4" stroke={line} strokeWidth="1.3" />
-    </svg>
-  );
-}
-
 const ICONS = {
   refresh: 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5',
   download: 'M12 4v10M8 10l4 4 4-4M5 19h14',
@@ -237,13 +224,7 @@ function GoldButton({ icon, label, title, disabled, busy, onClick }: { icon: key
   );
 }
 
-/** Lantern marks: the goal split in five equal parts. */
-export function goalMarks(target: number): number[] {
-  return [1, 2, 3, 4, 5].map((i) => Math.round((target * i) / 5));
-}
-
 export interface BannerProps {
-  summary: TodaySummary | null;
   /** "อัปเดต": the same reload as the table's own button. */
   onRefresh: () => void;
   refreshing: boolean;
@@ -251,10 +232,8 @@ export interface BannerProps {
   csv: { onClick: () => void; disabled: boolean; why: string } | null;
 }
 
-/** Top of the history page: night scene, gold title, team goal tag, round gold buttons, mascot. */
-export function HistoryBanner({ summary, onRefresh, refreshing, csv }: BannerProps) {
-  const goal = summary && summary.target > 0 ? summary : null;
-  const left = goal ? Math.max(0, goal.target - goal.total) : 0;
+/** Top of the history page: night scene, gold title, round gold buttons, mascot. */
+export function HistoryBanner({ onRefresh, refreshing, csv }: BannerProps) {
   return (
     <section className="hy hy-banner" aria-labelledby="hy-title">
       <div className="hy-frame">
@@ -270,11 +249,6 @@ export function HistoryBanner({ summary, onRefresh, refreshing, csv }: BannerPro
           <h1 id="hy-title" className="hy-title">
             ประวัติชุดรูป
           </h1>
-          {goal && (
-            <div className="hy-goal-tag">
-              เป้าทีมวันนี้ {goal.total.toLocaleString()}/{goal.target.toLocaleString()} ชุด · ปิดรอบ {goal.cutoff}
-            </div>
-          )}
         </div>
         <div className="hy-actions">
           <GoldButton icon="refresh" label="อัปเดต" title="โหลดรายการและตัวเลขวันนี้ใหม่" busy={refreshing} disabled={refreshing} onClick={onRefresh} />
@@ -284,20 +258,14 @@ export function HistoryBanner({ summary, onRefresh, refreshing, csv }: BannerPro
       <div className="hy-horse" aria-hidden>
         <Horse />
       </div>
-      {goal && (
-        <div className="hy-bubble" role="status">
-          {left > 0 ? `เหลืออีก ${left.toLocaleString()} ชุด สู้ๆ ทีม!` : 'ถึงเป้าวันนี้แล้ว เยี่ยมมากทีม!'}
-        </div>
-      )}
     </section>
   );
 }
 
-/** Four summary cards + the team goal with five lanterns. */
-export function TodayCards({ summary, canEditGoal, onSaveGoal }: { summary: TodaySummary | null; canEditGoal: boolean; onSaveGoal: (target: number, cutoff: string) => Promise<void> }) {
+/** Four summary cards (today, whole team). */
+export function TodayCards({ summary }: { summary: TodaySummary | null }) {
   const s = summary;
   const n = (v: number | undefined) => (v == null ? '–' : v.toLocaleString());
-  const [editing, setEditing] = useState(false);
   return (
     <div className="hy hy-row">
       <div className="hy-cards" role="group" aria-label="ตัวเลขวันนี้ของทั้งทีม">
@@ -332,111 +300,6 @@ export function TodayCards({ summary, canEditGoal, onSaveGoal }: { summary: Toda
           <CarIcon />
         </div>
       </div>
-      {s && (s.target > 0 || canEditGoal) && (
-        <div className="hy-goal">
-          {editing ? (
-            <GoalForm summary={s} onCancel={() => setEditing(false)} onSave={async (t, c) => { await onSaveGoal(t, c); setEditing(false); }} />
-          ) : s.target > 0 ? (
-            <GoalView summary={s} onEdit={canEditGoal ? () => setEditing(true) : undefined} />
-          ) : (
-            <div className="hy-goal-empty">
-              <span className="muted small">ยังไม่ได้ตั้งเป้าทีมวันนี้</span>
-              <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>
-                ตั้งเป้าทีม
-              </button>
-            </div>
-          )}
-        </div>
-      )}
     </div>
-  );
-}
-
-function GoalView({ summary: s, onEdit }: { summary: TodaySummary; onEdit?: () => void }) {
-  const left = Math.max(0, s.target - s.total);
-  const marks = goalMarks(s.target);
-  const next = marks.findIndex((m) => s.total < m);
-  const pct = Math.min(100, (s.total / s.target) * 100);
-  return (
-    <>
-      <div className="hy-goal-head">
-        <div className="hy-goal-title">
-          {left > 0 ? (
-            <>
-              ทีมถ่ายอีก <span className="hy-goal-left">{left.toLocaleString()}</span> ชุดถึงเป้าวันนี้
-            </>
-          ) : (
-            'ทีมถึงเป้าวันนี้แล้ว!'
-          )}
-        </div>
-        <span className="hy-goal-count">
-          {s.total.toLocaleString()} / {s.target.toLocaleString()}
-        </span>
-      </div>
-      <div className="hy-lanterns" aria-hidden>
-        {marks.map((m, i) => (
-          <div key={i} className={`hy-lantern${s.total >= m ? ' is-lit' : ''}${i === next ? ' is-next' : ''}`}>
-            <div className="hy-lantern-icon">
-              <Lantern lit={s.total >= m} />
-            </div>
-            <span>{m.toLocaleString()}</span>
-          </div>
-        ))}
-      </div>
-      <div className="hy-progress" role="progressbar" aria-label="ความคืบหน้าเป้าทีมวันนี้" aria-valuemin={0} aria-valuemax={s.target} aria-valuenow={Math.min(s.total, s.target)}>
-        <div style={{ width: `${pct}%` }} />
-      </div>
-      <div className="hy-goal-foot">
-        <span>เป้าของทั้งทีม ไม่มีรางวัลเงิน และไม่จัดอันดับรายคน · ปิดรอบ {s.cutoff}</span>
-        {onEdit && (
-          <button type="button" className="hy-link" onClick={onEdit}>
-            แก้เป้า
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-function GoalForm({ summary, onSave, onCancel }: { summary: TodaySummary; onSave: (target: number, cutoff: string) => Promise<void>; onCancel: () => void }) {
-  const [target, setTarget] = useState(String(summary.target || 200));
-  const [cutoff, setCutoff] = useState(summary.cutoff);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  return (
-    <form
-      className="hy-goal-form"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        setErr('');
-        try {
-          await onSave(Number(target), cutoff);
-        } catch (x) {
-          setErr((x as Error).message);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <label className="field">
-        <span>เป้าทีมต่อวัน (ชุด) · 0 = ไม่แสดงเป้า</span>
-        <input className="input" type="number" min={0} max={100000} step={1} value={target} onChange={(e) => setTarget(e.target.value)} required />
-      </label>
-      <label className="field">
-        <span>ปิดรอบ</span>
-        <input className="input" type="time" value={cutoff} onChange={(e) => setCutoff(e.target.value)} required />
-      </label>
-      <div className="hy-goal-form-actions">
-        <button className="btn btn-primary btn-sm" disabled={busy}>
-          {busy ? <span className="spinner" /> : 'บันทึก'}
-        </button>
-        <button type="button" className="btn btn-sm" onClick={onCancel}>
-          ยกเลิก
-        </button>
-      </div>
-      <p className="small muted span-all">เป้าของทั้งทีม ไม่แสดงรายคน · ผู้ตรวจสอบเห็นเป้าแต่แก้ไม่ได้</p>
-      {err && <p className="banner banner-bad small" role="alert">{err}</p>}
-    </form>
   );
 }
