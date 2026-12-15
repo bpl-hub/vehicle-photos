@@ -348,17 +348,10 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .fa-title-btn { flex: none; border-radius: 99px; white-space: nowrap; }
-.fa-vf-slot {
-  flex: 1; min-height: 220px; display: flex; justify-content: center; align-items: center;
-  container-type: size;
-}
-.fa-vf-slot > .fa-vf { flex: none; width: 100%; height: 100%; min-height: 0; max-height: none; }
-/* Keep the camera frame's own shape and make it as big as the space allows. */
-.fa-vf-slot > .fa-vf.is-sized { height: auto; max-height: 100%; }
-@supports (width: 1cqh) {
-  .fa-vf-slot > .fa-vf.is-sized { width: min(100cqw, calc(100cqh * var(--vf-ratio, 0.5625))); max-height: none; }
-}
-/* Zoom: just the 1× 2× 3× 5× presets, centred above the shutter (pinch still works). */
+.fa-vf-slot { flex: 1; min-height: 220px; display: flex; }
+.fa-vf-slot > .fa-vf { flex: 1; min-width: 0; min-height: 0; max-height: none; }
+/* The picture fills the whole box (cover); the saved photo is cropped to the same shape. */
+.fa-vf.is-fill video { object-fit: cover; }
 .fa-vf.has-controls { container-type: inline-size; }
 .fa-vf.has-controls .fa-vf-zoom { left: 50%; right: auto; transform: translateX(-50%); bottom: 102px; padding: 4px 6px; gap: 0; }
 .fa-vf.has-controls .fa-vf-zoom-slider, .fa-vf.has-controls .fa-vf-zoom-value { display: none; }
@@ -403,13 +396,14 @@
 }
 /* Camera refused / missing: message in the box, the round buttons still work. */
 .fa-vf-off.has-controls {
-  flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
   padding: 14px 14px 110px; border-radius: 16px;
 }
 .fa-vf-off-msg { margin: 0; max-width: 28em; }
 .fa-vf-off .fa-vf-round { background: #fff; color: var(--text); border-color: var(--border); }
-/* iPhone browser tab: keep the shutter above Safari's floating tab bar. */
-.fa-ios-tabbar .fa.fa-fit { padding-bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); }
+/* No empty strip under the card: the footer only takes room when it has something to show. */
+.fa-fit .fa-footer:empty { display: none; }
+.fa-fit .fa-footer { min-height: 0; }
 /* Very short screens (landscape): let the page scroll instead of squeezing the camera. */
 @media (max-height: 480px) {
   .fa.fa-fit { height: auto; min-height: 100dvh; }

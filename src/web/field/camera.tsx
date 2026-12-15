@@ -19,6 +19,12 @@ export function useCamera(active: boolean, maxEdge = 1920) {
    */
   const [zoom, setZoomState] = useState({ value: 1, min: 1, max: 4, step: 0.1, hardware: false });
   const zoomRef = useRef(zoom);
+  /**
+   * Idea L: width / height of the fitted viewfinder box. The preview fills the box (cover) and
+   * the shot is cropped to the same shape, so the saved photo is exactly what was on screen.
+   * null = whole camera frame (scan screen, older layout).
+   */
+  const cropRef = useRef<number | null>(null);
   zoomRef.current = zoom;
   const [visible, setVisible] = useState(() => (typeof document === 'undefined' ? true : document.visibilityState === 'visible'));
 
@@ -93,8 +99,8 @@ export function useCamera(active: boolean, maxEdge = 1920) {
     const canvas = document.createElement('canvas');
     const z = zoomRef.current;
     const digital = z.hardware ? 1 : Math.max(1, z.value);
-    // Digital zoom: keep the centre of the frame (what the scaled preview shows).
-    const sw = Math.round(video.videoWidth / digital), sh = Math.round(video.videoHeight / digital);
+    // Box shape (cover) and digital zoom: keep the centre of the frame (what the preview shows).
+    const { sw, sh } = cropSize(video.videoWidth, video.videoHeight, cropRef.current, digital);
     canvas.width = sw;
     canvas.height = sh;
     canvas.getContext('2d')!.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2, sw, sh, 0, 0, sw, sh);
@@ -127,7 +133,17 @@ export function useCamera(active: boolean, maxEdge = 1920) {
     }
   }, []);
 
-  return { videoRef, streamRef, status, capture, torch, toggleTorch, zoom, setZoom };
+  return { videoRef, streamRef, cropRef, status, capture, torch, toggleTorch, zoom, setZoom };
+}
+
+/** Part of a vw×vh frame that a box of shape `aspect` (w/h, object-fit cover) shows, then zoomed. */
+export function cropSize(vw: number, vh: number, aspect: number | null, zoom = 1) {
+  let w = vw, h = vh;
+  if (aspect && aspect > 0 && Number.isFinite(aspect)) {
+    if (vw / vh > aspect) w = vh * aspect;
+    else h = vw / aspect;
+  }
+  return { sw: Math.round(w / zoom), sh: Math.round(h / zoom) };
 }
 
 export function Viewfinder({
@@ -181,6 +197,23 @@ export function Viewfinder({
       v.removeEventListener('resize', update);
     };
   }, [camera.videoRef, status]);
+  // Idea L: the fitted box is filled edge to edge; tell capture() its shape.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const fill = !!controls;
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!fill || !el) return;
+    const set = () => {
+      if (el.clientWidth && el.clientHeight) camera.cropRef.current = el.clientWidth / el.clientHeight;
+    };
+    set();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(set) : null;
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      camera.cropRef.current = null;
+    };
+  }, [fill, camera.cropRef, status]);
   if (status === 'denied' || status === 'unsupported' || status === 'error') {
     const msg = status === 'denied' ? t('camera_denied') : t('camera_unavailable');
     if (!controls) return <div className="fa-vf fa-vf-off small">{msg}</div>;
@@ -196,8 +229,9 @@ export function Viewfinder({
   }
   return (
     <div
-      className={`fa-vf ${ratio ? 'is-sized' : ''} ${controls ? 'has-controls' : ''} ${className ?? ''}`}
-      style={ratio ? ({ aspectRatio: String(ratio), '--vf-ratio': ratio } as React.CSSProperties) : undefined}
+      ref={boxRef}
+      className={`fa-vf ${fill ? 'has-controls is-fill' : ratio ? 'is-sized' : ''} ${className ?? ''}`}
+      style={!fill && ratio ? { aspectRatio: String(ratio) } : undefined}
     >
       <video
         ref={camera.videoRef}

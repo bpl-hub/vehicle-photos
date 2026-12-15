@@ -94,15 +94,17 @@ describe('capture screen fit (idea L)', () => {
   });
 });
 
-import { browserTabBarCoversPage } from '../../src/web/field/viewport';
+import { cropSize } from '../../src/web/field/camera';
 
-describe('room for the iPhone browser tab bar', () => {
-  const nav = (userAgent: string, extra: Record<string, unknown> = {}) => ({ userAgent, maxTouchPoints: 5, ...extra }) as unknown as Navigator;
-  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1';
-  it('iPhone Safari tab: yes · home-screen app: no · Android: no', () => {
-    expect(browserTabBarCoversPage(nav(iphone), false)).toBe(true);
-    expect(browserTabBarCoversPage(nav(iphone, { standalone: true }), false)).toBe(false);
-    expect(browserTabBarCoversPage(nav(iphone), true)).toBe(false);
-    expect(browserTabBarCoversPage(nav('Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile'), false)).toBe(false);
+describe('fitted viewfinder crops the shot to the box (what you see is what is saved)', () => {
+  it('portrait 1080×1920 frame in a wider box: top and bottom are cut, width kept', () => {
+    expect(cropSize(1080, 1920, 0.75)).toEqual({ sw: 1080, sh: 1440 });
+  });
+  it('box taller than the frame: sides are cut', () => {
+    expect(cropSize(1080, 1920, 0.5)).toEqual({ sw: 960, sh: 1920 });
+  });
+  it('no box (scan screen / old layout): whole frame; digital zoom keeps the centre', () => {
+    expect(cropSize(1080, 1920, null)).toEqual({ sw: 1080, sh: 1920 });
+    expect(cropSize(1080, 1920, 0.75, 2)).toEqual({ sw: 540, sh: 720 });
   });
 });
