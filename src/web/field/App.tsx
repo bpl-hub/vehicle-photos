@@ -11,7 +11,7 @@ import { httpTransport } from './transport';
 import { createImaging, readExifTime } from './imaging';
 import { useCamera, useWakeLock, Viewfinder, vibrate } from './camera';
 import { usePresence } from '../shared/presence';
-import { applyNewVersion, checkForNewVersion, onNewVersion } from '../shared/appversion';
+import { VERSION_CHECK_MIN_GAP_MS, applyNewVersion, autoApplyNewVersion, checkForNewVersion, onNewVersion } from '../shared/appversion';
 import { decodeParcelCodes, decodeSlipBarcode, warmUpParcelReader } from './barcode';
 import { cleanTypedParcelNo, shouldAskParcel } from './parcelcheck';
 import { ScanPanel, type ScanResult } from './ScanPanel';
@@ -245,27 +245,62 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   const [newVersion, setNewVersion] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updateNote, setUpdateNote] = useState('');
-  /** Coming back to the app with no set in progress = the same as reopening it: take the new version at once. */
+  /** No set in progress and nothing still sending: reloading now loses nothing. */
   const idleRef = useRef(false);
   idleRef.current = !s.clientRoundId && !photosInFlight && !locked;
+  // When to take a new version by itself (home-screen apps on iPhone are rarely restarted, they
+  // just come back from the background, so "reopen the app" alone never updated them):
+  //  - when the app starts (it may have started from the offline copy because the network was slow),
+  //  - when the user comes back to the app,
+  //  - right after a set is saved, once the "saved" screen has closed.
+  // Only when idle; otherwise the banner + ☰ dot stay and it updates after the set is saved.
   useEffect(() => {
     const off = onNewVersion(setNewVersion);
-    const onVis = () => {
-      if (document.visibilityState !== 'visible') return;
-      void checkForNewVersion('/').then((newer) => {
-        if (newer && idleRef.current) void applyNewVersion();
+    const check = (force: boolean) =>
+      void checkForNewVersion('/', { force }).then((newer) => {
+        if (newer && idleRef.current) void autoApplyNewVersion();
       });
+    check(true);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') check(false);
     };
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) check(false);
+    };
+    // A phone left open on the app all day: look now and then (static page, no Worker request).
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void checkForNewVersion('/');
+    }, VERSION_CHECK_MIN_GAP_MS);
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pageshow', onShow);
+    window.addEventListener('focus', onVis);
+    window.addEventListener('online', onVis);
     return () => {
       off();
+      clearInterval(timer);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pageshow', onShow);
+      window.removeEventListener('focus', onVis);
+      window.removeEventListener('online', onVis);
     };
   }, []);
   // After a set is saved: a quiet look for a new version (static page, at most once per 10 min).
+  const justSavedRef = useRef(false);
+  if (s.clientRoundId) justSavedRef.current = false; // a new set started: wait for its Done
   useEffect(() => {
-    if (s.flash === 'set_saved') void checkForNewVersion('/');
+    if (s.flash === 'set_saved') {
+      justSavedRef.current = true;
+      void checkForNewVersion('/');
+    }
   }, [s.flash]);
+  // ...and when the "saved" screen has closed and a new version is waiting: take it now, before
+  // the next vehicle's first photo.
+  const idleNow = idleRef.current;
+  useEffect(() => {
+    if (!newVersion || !idleNow || s.flash || !justSavedRef.current) return;
+    justSavedRef.current = false;
+    void autoApplyNewVersion();
+  }, [newVersion, idleNow, s.flash]);
 
   async function updateApp() {
     setUpdating(true);
