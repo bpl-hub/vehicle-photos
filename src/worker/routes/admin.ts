@@ -506,17 +506,6 @@ admin.get('/settings', requirePermission('config.edit'), async (c) => c.json(awa
 /** History page banner: today's team numbers (team totals only) + OCR computers online. */
 admin.get('/today', requirePermission('sets.view'), async (c) => c.json(await todaySummary(c.env, await getSettings(c.env))));
 
-/** Team goal for the history page banner (only these two settings). */
-admin.put('/team-target', requirePermission('config.edit'), async (c) => {
-  const body = await readJson<{ teamTarget?: number; teamCutoff?: string }>(c);
-  const user = c.get('user');
-  const current = await getSettings(c.env);
-  const next = validateSettingsPatch({ teamTarget: body.teamTarget ?? current.teamTarget, teamCutoff: body.teamCutoff ?? current.teamCutoff }, current);
-  await saveSettings(c.env, next, user.id, Date.now());
-  await audit(c.env, user, 'settings.updated', { type: 'settings' }, { changed: ['teamTarget', 'teamCutoff'], teamTarget: next.teamTarget, teamCutoff: next.teamCutoff }, clientIp(c));
-  return c.json({ teamTarget: next.teamTarget, teamCutoff: next.teamCutoff });
-});
-
 admin.put('/settings', requirePermission('config.edit'), async (c) => {
   const patch = await readJson<Partial<AppSettings>>(c);
   const user = c.get('user');

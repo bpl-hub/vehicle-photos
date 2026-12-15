@@ -317,7 +317,6 @@ html.vp-idle .hy, html.vp-idle .hy *, html.vp-idle .btn-game::after { animation-
   color: transparent; -webkit-text-fill-color: transparent;
   filter: drop-shadow(0 2px 0 #6e1010) drop-shadow(0 0 10px rgba(242, 169, 59, 0.6));
 }
-.hy-goal-tag { padding: 6px 16px; border-radius: 99px; background: rgba(255, 247, 232, 0.94); border: 1.5px solid var(--gold-light); color: #7a1a14; font-size: 13px; font-weight: 600; }
 .hy-actions { position: absolute; right: 300px; top: 34px; display: flex; gap: 22px; }
 .hy-gold { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .hy-gold-btn {
@@ -333,17 +332,8 @@ html.vp-idle .hy, html.vp-idle .hy *, html.vp-idle .btn-game::after { animation-
 .hy-gold-label { padding: 3px 10px; border-radius: 99px; background: #fff7e8; color: #7a1a14; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .hy-horse { position: absolute; right: 34px; bottom: -4px; width: 226px; height: 254px; filter: drop-shadow(0 0 18px rgba(242, 169, 59, 0.55)); animation: hy-bob 2.6s ease-in-out infinite; pointer-events: none; }
 .hy-horse svg { width: 100%; height: 100%; display: block; }
-.hy-bubble {
-  position: absolute; right: 262px; top: -14px; padding: 8px 14px; border-radius: 16px;
-  background: #fff7e8; border: 2px solid var(--gold-light); color: #7a1a14; font-size: 13px; font-weight: 600;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); white-space: nowrap;
-}
-.hy-bubble::after {
-  content: ''; position: absolute; right: -8px; bottom: 12px; width: 14px; height: 14px; background: #fff7e8;
-  border-right: 2px solid var(--gold-light); border-top: 2px solid var(--gold-light); transform: rotate(45deg);
-}
 
-/* Summary cards + team goal */
+/* Summary cards */
 .hy-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: stretch; }
 .hy-cards { flex: 1.2 1 480px; display: flex; gap: 12px; flex-wrap: wrap; padding-top: 8px; }
 .hy-card {
@@ -360,24 +350,6 @@ html.vp-idle .hy, html.vp-idle .hy *, html.vp-idle .btn-game::after { animation-
   position: absolute; top: -8px; right: -6px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px;
   background: var(--danger); color: #fff; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; border: 1.5px solid #fff;
 }
-.hy-goal { flex: 1 1 420px; min-width: 0; background: #fff7e8; border: 2px solid var(--gold-light); border-radius: 22px; padding: 14px 16px; box-shadow: 0 0 30px -10px rgba(242, 169, 59, 0.6); display: flex; flex-direction: column; justify-content: center; }
-.hy-goal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.hy-goal-title { font-family: var(--game); font-size: 17px; font-weight: 600; color: var(--text); }
-.hy-goal-left { color: var(--accent); font-size: 24px; }
-.hy-goal-count { padding: 4px 10px; border-radius: 99px; background: #f6e0c8; color: #7a1a14; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.hy-lanterns { display: flex; justify-content: space-between; margin-top: 10px; padding: 0 6px; }
-.hy-lantern { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 44px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.hy-lantern.is-lit { color: #7a1a14; }
-.hy-lantern.is-next .hy-lantern-icon { transform: scale(1.3); filter: drop-shadow(0 0 6px rgba(232, 69, 60, 0.7)); }
-.hy-lantern-icon svg { display: block; }
-.hy-progress { height: 12px; border-radius: 99px; background: #e8d5b8; margin-top: 6px; overflow: hidden; }
-.hy-progress > div { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #f2a93b, #ffd27a); box-shadow: 0 0 10px #f2a93b; transition: width 0.4s; }
-.hy-goal-foot { margin-top: 8px; font-size: 12px; color: var(--muted); display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
-.hy-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent-strong); text-decoration: underline; cursor: pointer; }
-.hy-goal-empty { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.hy-goal-form { display: grid; grid-template-columns: 1fr 140px auto; gap: 10px; align-items: end; }
-.hy-goal-form p { margin: 0; grid-column: 1 / -1; }
-.hy-goal-form-actions { display: flex; gap: 6px; }
 
 /* Raised red "game" button (history pager "ถัดไป"). */
 .btn-game {
@@ -401,7 +373,6 @@ html.vp-idle .hy, html.vp-idle .hy *, html.vp-idle .btn-game::after { animation-
 @media (max-width: 1240px) {
   .hy-actions { right: 190px; top: auto; bottom: 18px; gap: 16px; }
   .hy-horse { width: 160px; height: 180px; right: 14px; }
-  .hy-bubble { right: 176px; }
   .hy-title { font-size: 30px; }
 }
 @media (max-width: 1040px) and (min-width: 821px), (max-width: 620px) {
@@ -410,7 +381,6 @@ html.vp-idle .hy, html.vp-idle .hy *, html.vp-idle .btn-game::after { animation-
   .hy-gold-btn { width: 48px; height: 48px; }
   .hy-head { top: 16px; gap: 6px; }
   .hy-horse { width: 130px; height: 146px; }
-  .hy-bubble { right: 120px; white-space: normal; max-width: 180px; }
 }
 
 /* ---------- Idea I: "สแกนโค้ดก่อนถ่าย" settings inside a parcel step card ---------- */

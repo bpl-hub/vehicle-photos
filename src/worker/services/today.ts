@@ -38,8 +38,6 @@ export async function todaySummary(env: Env, settings: AppSettings, now = Date.n
     complete: s.complete,
     missing: s.missing,
     ocrWaiting: s.ocr_waiting,
-    target: settings.teamTarget,
-    cutoff: settings.teamCutoff,
     ocrComputers: a.enabled,
     ocrOnline: Math.min(ocrOnline, a.enabled),
   };
