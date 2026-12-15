@@ -163,3 +163,14 @@ export function _resetVersionCheck() {
   foundSig = '';
   listeners.clear();
 }
+
+/** "15 ธ.ค. 10:40" (Bangkok time) from the build time; "dev" when not built. */
+export function versionLabel(iso: string | undefined = typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : undefined): string {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return 'dev';
+  const b = new Date(d.getTime() + 7 * 3600_000);
+  const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const hh = String(b.getUTCHours()).padStart(2, '0');
+  const mm = String(b.getUTCMinutes()).padStart(2, '0');
+  return `${b.getUTCDate()} ${months[b.getUTCMonth()]} ${hh}:${mm}`;
+}
