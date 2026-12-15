@@ -109,6 +109,16 @@ export async function listProfiles(env: Env) {
   }));
 }
 
+/** Profiles an admin can switch to in the field app: id, name and step count (idea K). Profiles with no steps yet are left out. */
+export async function listSwitchableProfiles(env: Env): Promise<{ id: string; name: string; stepCount: number }[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT w.id, w.name,
+       (SELECT v.steps FROM workflow_versions v WHERE v.workflow_id = w.id ORDER BY v.id DESC LIMIT 1) AS steps
+     FROM workflows w WHERE w.archived_at IS NULL ORDER BY w.sort, w.created_at`,
+  ).all<{ id: string; name: string; steps: string | null }>();
+  return results.filter((r) => r.steps !== null).map((r) => ({ id: r.id, name: r.name, stepCount: safeSteps(r.steps).length }));
+}
+
 function safeSteps(s: string | null): WorkflowStep[] {
   try {
     const v = s ? JSON.parse(s) : [];

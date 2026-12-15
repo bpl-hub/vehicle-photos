@@ -43,6 +43,8 @@ export interface CaptureViewProps {
   /** Shown under the header (e.g. "a new version is ready"). */
   topBanner?: React.ReactNode;
   headerRight?: React.ReactNode;
+  /** Idea K: the admin-only profile switch, left of the seal. */
+  headerLead?: React.ReactNode;
   onTake(): void;
   onUpload(): void;
   onSkip(stepId: string): void;
@@ -105,6 +107,7 @@ export function CaptureView(p: CaptureViewProps) {
           <div className="fa-title">{p.appName}</div>
         </div>
         <div className="fa-header-right">
+          {p.headerLead}
           <Seal className="fa-seal" />
           <span className={`pill ${p.online ? 'pill-ok' : 'pill-warn'}`} aria-live="polite">
             <span aria-hidden>●</span> {p.online ? t('online') : t('offline')}

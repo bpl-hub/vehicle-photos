@@ -23,6 +23,24 @@ import { loadSetTimings, saveSetTiming, summarizeTimings } from './timings';
 
 type Boot = FieldBootstrap & { mustChangePassword: boolean };
 
+/** Idea K: the capture profile an admin picked on this phone only (the account's profile is untouched). */
+export const PROFILE_OVERRIDE_KEY = 'vp_profile_override';
+function readOverride(): string | null {
+  try {
+    return localStorage.getItem(PROFILE_OVERRIDE_KEY);
+  } catch {
+    return null;
+  }
+}
+function writeOverride(id: string | null) {
+  try {
+    if (id) localStorage.setItem(PROFILE_OVERRIDE_KEY, id);
+    else localStorage.removeItem(PROFILE_OVERRIDE_KEY);
+  } catch {
+    /* private mode: the switch lasts until the app is reopened */
+  }
+}
+
 function useOnline() {
   return useSyncExternalStore(
     (cb) => {
@@ -44,7 +62,10 @@ export function App() {
 
   const load = useCallback(async () => {
     try {
-      const b = await api<Boot>('GET', '/api/field/bootstrap');
+      const override = readOverride();
+      const b = await api<Boot>('GET', `/api/field/bootstrap${override ? `?workflow=${encodeURIComponent(override)}` : ''}`);
+      // The server ignores a switch it does not allow (not an admin, profile archived): forget it.
+      if (override && (!b.profiles || b.workflow.workflowId !== override)) writeOverride(null);
       setBoot(b);
       setState('ready');
     } catch (e) {
@@ -556,6 +577,20 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
             </div>
           ) : undefined
         }
+        headerLead={
+          boot.profiles && boot.profiles.length > 0 ? (
+            <ProfileSwitch
+              t={t}
+              profiles={boot.profiles}
+              current={boot.workflow.workflowId ?? 'default'}
+              locked={!!s.clientRoundId}
+              onPick={async (id) => {
+                writeOverride(id === (boot.accountWorkflowId ?? 'default') ? null : id);
+                await reload();
+              }}
+            />
+          ) : undefined
+        }
         headerRight={
           <div className="fa-menu">
             <button className="btn btn-sm btn-icon" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
@@ -606,6 +641,67 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
       <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/heic,image/heif,image/webp" hidden onChange={(e) => void onFile(e, 'upload')} />
       {locked && <LockScreen t={t} onUnlocked={() => setLocked(false)} onSignedOut={onSignedOut} />}
     </>
+  );
+}
+
+/**
+ * Idea K: admins switch the capture profile for this phone from the header. Never while a set is
+ * in progress, so one set's photos always belong to one profile.
+ */
+function ProfileSwitch({
+  t,
+  profiles,
+  current,
+  locked,
+  onPick,
+}: {
+  t: (k: string, v?: Record<string, string | number>) => string;
+  profiles: { id: string; name: string; stepCount: number }[];
+  current: string;
+  locked: boolean;
+  onPick: (id: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const name = profiles.find((p) => p.id === current)?.name ?? current;
+  return (
+    <div className="fa-pf">
+      <button type="button" className="fa-pf-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={busy}>
+        <span className="fa-pf-name">{name}</span> {busy ? <span className="spinner" /> : '▾'}
+      </button>
+      {open && (
+        <>
+          <div className="fa-pf-shade" onClick={() => setOpen(false)} />
+          <div className="fa-pf-pop" role="listbox" aria-label={t('profile_switch_title')}>
+            <h4>{t('profile_switch_title')}</h4>
+            {locked && <div className="fa-pf-blk" role="status">{t('profile_switch_blocked')}</div>}
+            {profiles.map((p) => (
+              <button
+                type="button"
+                key={p.id}
+                role="option"
+                aria-selected={p.id === current}
+                className={`fa-pf-it ${p.id === current ? 'on' : ''}`}
+                disabled={locked || busy}
+                onClick={async () => {
+                  setOpen(false);
+                  if (p.id === current) return;
+                  setBusy(true);
+                  try {
+                    await onPick(p.id);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <span>{p.name}</span>
+                <small>{t('profile_step_count', { n: p.stepCount })}</small>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
