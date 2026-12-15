@@ -121,6 +121,9 @@ export const TRANSLATION_KEYS = [
   'scan_src_scan',
   'scan_src_manual',
   'scan_server_dup',
+  'profile_switch_title',
+  'profile_switch_blocked',
+  'profile_step_count',
   'ok',
 ] as const;
 
@@ -244,6 +247,9 @@ export const BUILTIN_TRANSLATIONS: Record<string, Record<TranslationKey, string>
     scan_src_scan: 'scan',
     scan_src_manual: 'typed',
     scan_server_dup: 'Parcel no. {no} is already in set {id}',
+    profile_switch_title: 'Capture profile',
+    profile_switch_blocked: 'A set is in progress. Press Done on it before switching.',
+    profile_step_count: '{n} steps',
     ok: 'OK',
   },
   th: {
@@ -363,6 +369,9 @@ export const BUILTIN_TRANSLATIONS: Record<string, Record<TranslationKey, string>
     scan_src_scan: 'สแกน',
     scan_src_manual: 'กรอกเอง',
     scan_server_dup: 'เลขพัสดุ {no} ซ้ำกับชุด {id}',
+    profile_switch_title: 'รูปแบบการถ่าย',
+    profile_switch_blocked: 'มีชุดที่ถ่ายค้างอยู่ ต้องกดเสร็จสิ้นชุดนี้ก่อนจึงจะสลับได้',
+    profile_step_count: '{n} ขั้นตอน',
     ok: 'ตกลง',
   },
 };

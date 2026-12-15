@@ -4,7 +4,7 @@ import type { BeginImageRequest, CompleteImageRequest, FieldBootstrap } from '..
 import { login, logout, requireSession, validateNewPassword, createPasswordHash, revokeUserSessions } from '../auth/session';
 import { verifyPassword } from '../crypto';
 import { ApiError, badRequest, clientIp, forbidden, notFound, readJson, str } from '../util';
-import { getCurrentWorkflow, getLanguages, getProfileFieldSettings, getScanPresets, getSettings, getTranslationOverrides } from '../services/config';
+import { getCurrentWorkflow, getLanguages, getProfileFieldSettings, getScanPresets, getSettings, getTranslationOverrides, listSwitchableProfiles } from '../services/config';
 import { mergeProfileSettings } from '../../shared/types';
 import { beginImage, completeImage, finalizeRound, roundState } from '../services/rounds';
 import { MAX_CACHE_OBJECT_BYTES, putCache } from '../services/cache';
@@ -31,8 +31,18 @@ field.use('/*', requireSession('field'));
 /** Presence ping: the auth middleware refreshes the session's last-seen time. */
 field.get('/ping', (c) => c.json({ ok: true }));
 
+/** Roles that may switch the capture profile on their own phone (idea K). */
+const PROFILE_SWITCH_ROLES = new Set(['super_admin', 'admin']);
+
 field.get('/bootstrap', async (c) => {
-  const workflowId = c.get('user').workflowId ?? 'default';
+  const user = c.get('user');
+  const accountWorkflowId = user.workflowId ?? 'default';
+  // Idea K: admins may pick another profile for this phone only (?workflow=<id>). Anyone else, or an
+  // unknown/archived id, gets the profile set on their account. The account itself is never changed.
+  const canSwitch = PROFILE_SWITCH_ROLES.has(user.role);
+  const profiles = canSwitch ? await listSwitchableProfiles(c.env) : undefined;
+  const asked = c.req.query('workflow');
+  const workflowId = canSwitch && asked && profiles!.some((p) => p.id === asked) ? asked : accountWorkflowId;
   const [workflow, languages, globalTexts, globalSettings, profile] = await Promise.all([
     getCurrentWorkflow(c.env, workflowId),
     getLanguages(c.env),
@@ -45,6 +55,7 @@ field.get('/bootstrap', async (c) => {
   const body: FieldBootstrap = {
     user: { ...c.get('user') },
     workflow,
+    ...(profiles ? { profiles, accountWorkflowId } : {}),
     languages: languages.filter((l) => l.enabled),
     translations: overrides,
     settings: {

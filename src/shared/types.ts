@@ -243,6 +243,9 @@ export function mergeProfileSettings<S extends Partial<AppSettings>>(
 export interface FieldBootstrap {
   user: { id: string; username: string; displayName: string; role: Role; language: string | null; hasPin: boolean };
   workflow: WorkflowVersion;
+  /** Idea K: only for admin/super_admin. Profiles they can switch to on this phone, and the one set on their account. */
+  profiles?: { id: string; name: string; stepCount: number }[];
+  accountWorkflowId?: string;
   languages: Language[];
   translations: Record<string, Record<string, string>>;
   settings: Pick<
