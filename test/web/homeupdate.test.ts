@@ -134,3 +134,12 @@ describe('service worker (offline copy of the app)', () => {
     expect(await sw.navigate('/privacy.html')).toBeUndefined(); // not intercepted
   });
 });
+
+describe('version shown in the field menu ☰', () => {
+  it('is the build time in Bangkok time', async () => {
+    const { versionLabel } = await import('../../src/web/shared/appversion');
+    expect(versionLabel('2026-12-15T03:40:00.000Z')).toBe('15 ธ.ค. 10:40');
+    expect(versionLabel('2026-12-31T18:05:00.000Z')).toBe('1 ม.ค. 01:05');
+    expect(versionLabel('')).toBe('dev');
+  });
+});

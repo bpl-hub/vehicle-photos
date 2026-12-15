@@ -11,7 +11,7 @@ import { httpTransport } from './transport';
 import { createImaging, readExifTime } from './imaging';
 import { useCamera, useWakeLock, Viewfinder, vibrate } from './camera';
 import { usePresence } from '../shared/presence';
-import { VERSION_CHECK_MIN_GAP_MS, applyNewVersion, autoApplyNewVersion, checkForNewVersion, onNewVersion } from '../shared/appversion';
+import { VERSION_CHECK_MIN_GAP_MS, applyNewVersion, autoApplyNewVersion, checkForNewVersion, onNewVersion, versionLabel } from '../shared/appversion';
 import { decodeParcelCodes, decodeSlipBarcode, warmUpParcelReader } from './barcode';
 import { cleanTypedParcelNo, shouldAskParcel } from './parcelcheck';
 import { ScanPanel, type ScanResult } from './ScanPanel';
@@ -662,6 +662,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
                   {newVersion && <span className="fa-dot" aria-hidden />}
                 </button>
                 {updateNote && <div className="small muted" role="status">{updateNote}</div>}
+                <div className="small muted fa-version">{t('app_version', { v: versionLabel() })}</div>
                 <SpeedStats t={t} />
                 <button className="btn" onClick={() => void signOut()}>{t('sign_out')}</button>
               </div>

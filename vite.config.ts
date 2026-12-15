@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 
 export default defineConfig({
   plugins: [react()],
+  // Shown as "เวอร์ชัน 15 ธ.ค. 10:40" in the field app menu ☰ (so the owner can tell phones apart).
+  define: { __APP_BUILD__: JSON.stringify(new Date().toISOString()) },
   build: {
     outDir: 'dist',
     chunkSizeWarningLimit: 1000,
