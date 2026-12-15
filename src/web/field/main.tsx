@@ -13,6 +13,6 @@ createRoot(document.getElementById('root')!).render(<App />);
 // Offline app shell (the upload queue itself lives in IndexedDB, not the service worker).
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => undefined);
+    navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => undefined);
   });
 }
