@@ -509,7 +509,9 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
         onTake={() => void takePhoto()}
         shutterBusy={shutterBusy}
         viewfinder={
-          cameraMode === 'app' && step ? <Viewfinder camera={camera} guide={stepGuide(step)} t={t} flashKey={flashKey} /> : undefined
+          cameraMode === 'app' && step
+            ? ({ controls, top }) => <Viewfinder camera={camera} guide={stepGuide(step)} t={t} flashKey={flashKey} controls={controls} top={top} />
+            : undefined
         }
         scanPanel={
           scanning && scanCfg && step ? (

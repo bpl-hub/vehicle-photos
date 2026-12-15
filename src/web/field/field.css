@@ -335,3 +335,83 @@
 .fa-pf-it:disabled { cursor: default; }
 .fa-pf-it:disabled:not(.on) { opacity: 0.55; }
 .fa-pf-blk { background: #fff4d6; color: #6a4b00; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin: 0 2px 4px; }
+
+/* Idea L (option C): the capture screen fits the phone, no scrolling. The viewfinder takes the
+   height that is left; shutter, upload and phone-camera buttons float over its bottom edge. */
+.fa.fa-fit { height: 100dvh; min-height: 0; }
+.fa-fit .fa-main { min-height: 0; }
+.fa-fit .fa-welcome { margin-bottom: 0; }
+.fa-fit .fa-capture { min-height: 0; padding: 12px 14px; gap: 8px; }
+.fa-title-row { display: flex; align-items: center; gap: 8px; }
+.fa-fit .fa-step-name {
+  flex: 1; min-width: 0; margin: 0; font-size: clamp(22px, 6.5vw, 30px);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fa-title-btn { flex: none; border-radius: 99px; white-space: nowrap; }
+.fa-vf-slot {
+  flex: 1; min-height: 220px; display: flex; justify-content: center; align-items: center;
+  container-type: size;
+}
+.fa-vf-slot > .fa-vf { flex: none; width: 100%; height: 100%; min-height: 0; max-height: none; }
+/* Keep the camera frame's own shape and make it as big as the space allows. */
+.fa-vf-slot > .fa-vf.is-sized { height: auto; max-height: 100%; }
+@supports (width: 1cqh) {
+  .fa-vf-slot > .fa-vf.is-sized { width: min(100cqw, calc(100cqh * var(--vf-ratio, 0.5625))); max-height: none; }
+}
+/* Zoom: just the 1× 2× 3× 5× presets, centred above the shutter (pinch still works). */
+.fa-vf.has-controls { container-type: inline-size; }
+.fa-vf.has-controls .fa-vf-zoom { left: 50%; right: auto; transform: translateX(-50%); bottom: 102px; padding: 4px 6px; gap: 0; }
+.fa-vf.has-controls .fa-vf-zoom-slider, .fa-vf.has-controls .fa-vf-zoom-value { display: none; }
+/* Guide frame a bit higher so it stays clear of the zoom row and the shutter. */
+.fa-vf.has-controls .fa-vf-guide { top: 42%; }
+.fa-vf-controls {
+  position: absolute; left: 0; right: 0; bottom: 12px; z-index: 3;
+  display: flex; justify-content: space-around; align-items: center; pointer-events: none;
+}
+.fa-vf-controls > * { pointer-events: auto; }
+.fa-shutter {
+  width: 78px; height: 78px; border-radius: 50%; cursor: pointer; padding: 0;
+  background: #fff; border: 6px solid var(--accent-strong);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.55), 0 2px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.08s ease-out;
+}
+.fa-shutter:active { transform: scale(0.92); }
+.fa-shutter:disabled { opacity: 0.55; cursor: default; }
+.fa-shutter:focus-visible, .fa-vf-round:focus-visible { outline: 3px solid #e0be6a; outline-offset: 3px; }
+.fa-vf-round {
+  width: 58px; height: 58px; border-radius: 50%; padding: 4px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  background: rgba(0, 0, 0, 0.5); border: 1px solid rgba(255, 255, 255, 0.6); color: #fff;
+  font: inherit; font-size: 10px; line-height: 1.1; text-align: center;
+}
+.fa-vf-round:disabled { opacity: 0.5; }
+.fa-vf-round.is-empty { visibility: hidden; }
+.fa-vf-top-left {
+  position: absolute; top: 10px; left: 10px; right: 96px; z-index: 3;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none;
+}
+.fa-vf-top-left > * { pointer-events: auto; }
+.fa-vf-top-left > .pill { box-shadow: 0 0 0 2px #fff; }
+.fa-vf-top-left > .sc-scanned { align-self: stretch; width: calc(100% + 86px); margin: 0; padding: 6px 10px; font-size: 13px; }
+/* Narrow picture (small phone, tall camera frame): smaller round buttons. */
+@container (max-width: 270px) {
+  .fa-shutter { width: 64px; height: 64px; border-width: 5px; }
+  .fa-vf-round { width: 46px; height: 46px; font-size: 8.5px; }
+  .fa-vf-round svg { width: 18px; height: 18px; }
+  .fa-vf.has-controls .fa-vf-zoom { bottom: 86px; }
+  .fa-vf-zoom-btn { min-width: 34px; height: 32px; font-size: 13px; }
+}
+/* Camera refused / missing: message in the box, the round buttons still work. */
+.fa-vf-off.has-controls {
+  flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 14px 14px 110px; border-radius: 16px;
+}
+.fa-vf-off-msg { margin: 0; max-width: 28em; }
+.fa-vf-off .fa-vf-round { background: #fff; color: var(--text); border-color: var(--border); }
+/* iPhone browser tab: keep the shutter above Safari's floating tab bar. */
+.fa-ios-tabbar .fa.fa-fit { padding-bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); }
+/* Very short screens (landscape): let the page scroll instead of squeezing the camera. */
+@media (max-height: 480px) {
+  .fa.fa-fit { height: auto; min-height: 100dvh; }
+  .fa-fit .fa-vf-slot { flex: none; height: 88dvh; }
+}

@@ -24,8 +24,12 @@ export interface CaptureViewProps {
   canReview?: boolean;
   /** Set ID shown in the "saved" confirmation. */
   savedPublicId?: string | null;
-  /** Live in-app camera viewfinder (field app only; absent in the admin preview). */
-  viewfinder?: React.ReactNode;
+  /**
+   * Live in-app camera viewfinder (field app only; absent in the admin preview). Idea L: the
+   * screen fits the phone and the shutter, upload / phone-camera buttons (`controls`) and the
+   * "saved" chip + scanned number (`top`) float on the picture.
+   */
+  viewfinder?: (extras: { controls: React.ReactNode; top: React.ReactNode }) => React.ReactNode;
   /** Idea I: the scan screen replaces the camera + buttons until the label was scanned or skipped. */
   scanPanel?: React.ReactNode;
   /** Shown above the shutter (e.g. the scanned parcel number). */
@@ -95,9 +99,12 @@ export function CaptureView(p: CaptureViewProps) {
     { busy: 0, failed: 0 },
   );
   const failedStep = steps.find((s) => slots[s.id]?.status === 'failed');
+  // Idea L: with the in-app camera the capture screen fits the phone (no scrolling).
+  const fit = !review && !!step && !p.scanPanel && !!p.viewfinder;
+  const busy = p.finalize.status === 'pending';
 
   return (
-    <div className={`fa ${p.preview ? 'fa-preview' : ''}`}>
+    <div className={`fa ${p.preview ? 'fa-preview' : ''} ${fit ? 'fa-fit' : ''}`}>
       {p.demo && <div className="banner banner-demo fa-demo">DEMO MODE — Drive {t('demo_emulated')}</div>}
       {/* Theme G: the full scene only off the capture screen, so the camera never gets smaller. */}
       {review && <Scene className="fa-scene" />}
@@ -156,52 +163,116 @@ export function CaptureView(p: CaptureViewProps) {
             <div className="fa-progressbar" aria-hidden>
               <div style={{ width: `${((stepIndex + 1) / steps.length) * 100}%` }} />
             </div>
-            <h1 id="fa-step-name" className="fa-step-name">
-              {step.label}
-            </h1>
-            {p.scanPanel}
-            {!p.scanPanel && p.viewfinder}
-            {!p.scanPanel && p.stepNote}
-            {!p.scanPanel && slot?.previewUrl && slot.status !== 'empty' && (
-              <div className={`fa-current-photo ${p.viewfinder ? 'is-compact' : ''}`}>
-                <img src={slot.previewUrl} alt="" />
-                <div>
-                  <StatusChip status={slot.status} t={t} progress={slot.progress} />
-                  <div className="small muted">{t('replace_photo')} ↓</div>
+            {fit && step ? (
+              <>
+                <div className="fa-title-row">
+                  <h1 id="fa-step-name" className="fa-step-name">
+                    {step.label}
+                  </h1>
+                  {!step.required && (
+                    <button type="button" className="btn btn-sm fa-title-btn" onClick={() => p.onSkip(step.id)} disabled={busy}>
+                      {t('skip_step')} →
+                    </button>
+                  )}
+                  {p.canReview && (
+                    <button type="button" className="btn btn-sm fa-title-btn" onClick={() => p.onSelectStep(steps.length)} aria-label={t('back_to_done')}>
+                      {t('done')} →
+                    </button>
+                  )}
                 </div>
-              </div>
+                <div className="fa-vf-slot">
+                  {p.viewfinder!({
+                    top: (
+                      <div className="fa-vf-top-left">
+                        {slot?.localId && slot.status !== 'empty' && <StatusChip status={slot.status} t={t} progress={slot.progress} />}
+                        {p.stepNote}
+                      </div>
+                    ),
+                    controls: (
+                      <div className="fa-vf-controls">
+                        {step.allowUpload ? (
+                          <button type="button" className="fa-vf-round" onClick={p.onUpload} disabled={busy}>
+                            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <rect x="4" y="5" width="16" height="14" rx="2" />
+                              <path d="M8 15l3-3 2 2 3-3" />
+                            </svg>
+                            <span>{t('upload_photo')}</span>
+                          </button>
+                        ) : (
+                          <span className="fa-vf-round is-empty" aria-hidden />
+                        )}
+                        <button
+                          type="button"
+                          className="fa-shutter"
+                          onClick={p.onTake}
+                          disabled={busy || p.shutterBusy}
+                          aria-label={slot?.localId ? t('retake') : t('take_photo')}
+                        />
+                        {p.onNativeCamera ? (
+                          <button type="button" className="fa-vf-round" onClick={p.onNativeCamera} disabled={busy}>
+                            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <rect x="7" y="2" width="10" height="20" rx="2" />
+                              <circle cx="12" cy="17" r="1" />
+                            </svg>
+                            <span>{t('native_camera')}</span>
+                          </button>
+                        ) : (
+                          <span className="fa-vf-round is-empty" aria-hidden />
+                        )}
+                      </div>
+                    ),
+                  })}
+                </div>
+              </>
+            ) : (
+              <>
+                <h1 id="fa-step-name" className="fa-step-name">
+                  {step.label}
+                </h1>
+                {p.scanPanel}
+                {!p.scanPanel && p.stepNote}
+                {!p.scanPanel && slot?.previewUrl && slot.status !== 'empty' && (
+                  <div className="fa-current-photo">
+                    <img src={slot.previewUrl} alt="" />
+                    <div>
+                      <StatusChip status={slot.status} t={t} progress={slot.progress} />
+                      <div className="small muted">{t('replace_photo')} ↓</div>
+                    </div>
+                  </div>
+                )}
+                {!p.scanPanel && <div className="fa-actions">
+                  <button type="button" className="btn btn-primary fa-take" onClick={p.onTake} disabled={p.finalize.status === 'pending' || p.shutterBusy}>
+                    <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                      <circle cx="12" cy="13" r="3.5" />
+                    </svg>
+                    {slot?.localId ? t('retake') : t('take_photo')}
+                  </button>
+                  <div className="fa-secondary">
+                    {step.allowUpload && (
+                      <button type="button" className="btn" onClick={p.onUpload} disabled={p.finalize.status === 'pending'}>
+                        {t('upload_photo')}
+                      </button>
+                    )}
+                    {!step.required && (
+                      <button type="button" className="btn" onClick={() => p.onSkip(step.id)}>
+                        {t('skip_step')}
+                      </button>
+                    )}
+                    {p.onNativeCamera && (
+                      <button type="button" className="btn" onClick={p.onNativeCamera} disabled={p.finalize.status === 'pending'}>
+                        {t('native_camera')}
+                      </button>
+                    )}
+                  </div>
+                  {p.canReview && (
+                    <button type="button" className="btn btn-block" onClick={() => p.onSelectStep(steps.length)}>
+                      {t('back_to_done')} →
+                    </button>
+                  )}
+                </div>}
+              </>
             )}
-            {!p.scanPanel && <div className="fa-actions">
-              <button type="button" className="btn btn-primary fa-take" onClick={p.onTake} disabled={p.finalize.status === 'pending' || p.shutterBusy}>
-                <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-                  <circle cx="12" cy="13" r="3.5" />
-                </svg>
-                {slot?.localId ? t('retake') : t('take_photo')}
-              </button>
-              <div className="fa-secondary">
-                {step.allowUpload && (
-                  <button type="button" className="btn" onClick={p.onUpload} disabled={p.finalize.status === 'pending'}>
-                    {t('upload_photo')}
-                  </button>
-                )}
-                {!step.required && (
-                  <button type="button" className="btn" onClick={() => p.onSkip(step.id)}>
-                    {t('skip_step')}
-                  </button>
-                )}
-                {p.onNativeCamera && (
-                  <button type="button" className="btn" onClick={p.onNativeCamera} disabled={p.finalize.status === 'pending'}>
-                    {t('native_camera')}
-                  </button>
-                )}
-              </div>
-              {p.canReview && (
-                <button type="button" className="btn btn-block" onClick={() => p.onSelectStep(steps.length)}>
-                  {t('back_to_done')} →
-                </button>
-              )}
-            </div>}
           </section>
         )}
 
