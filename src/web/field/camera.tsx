@@ -138,6 +138,8 @@ export function Viewfinder({
   overlay,
   hideTools,
   className,
+  controls,
+  top,
 }: {
   camera: ReturnType<typeof useCamera>;
   guide: 'plate' | 'slip' | 'slip_line' | null;
@@ -148,6 +150,10 @@ export function Viewfinder({
   /** No torch / zoom buttons (scan setting "ปุ่มไฟฉายและซูม" off). */
   hideTools?: boolean;
   className?: string;
+  /** Idea L: shutter + upload / phone-camera buttons floating over the bottom of the picture. */
+  controls?: React.ReactNode;
+  /** Idea L: "saved" chip and scanned number over the top-left corner. */
+  top?: React.ReactNode;
 }) {
   const { status } = camera;
   // The scan screen and the photo screen each draw their own <video>: hand the running stream
@@ -176,10 +182,23 @@ export function Viewfinder({
     };
   }, [camera.videoRef, status]);
   if (status === 'denied' || status === 'unsupported' || status === 'error') {
-    return <div className="fa-vf fa-vf-off small">{status === 'denied' ? t('camera_denied') : t('camera_unavailable')}</div>;
+    const msg = status === 'denied' ? t('camera_denied') : t('camera_unavailable');
+    if (!controls) return <div className="fa-vf fa-vf-off small">{msg}</div>;
+    // No live picture: the message fills the box and the round buttons still work
+    // (the shutter then opens the phone's camera app).
+    return (
+      <div className={`fa-vf fa-vf-off has-controls ${className ?? ''}`}>
+        {top}
+        <p className="fa-vf-off-msg small">⚠ {msg}</p>
+        {controls}
+      </div>
+    );
   }
   return (
-    <div className={`fa-vf ${ratio ? 'is-sized' : ''} ${className ?? ''}`} style={ratio ? { aspectRatio: String(ratio) } : undefined}>
+    <div
+      className={`fa-vf ${ratio ? 'is-sized' : ''} ${controls ? 'has-controls' : ''} ${className ?? ''}`}
+      style={ratio ? ({ aspectRatio: String(ratio), '--vf-ratio': ratio } as React.CSSProperties) : undefined}
+    >
       <video
         ref={camera.videoRef}
         playsInline
@@ -203,6 +222,8 @@ export function Viewfinder({
         </button>
       )}
       {status === 'live' && !hideTools && <ZoomControls camera={camera} t={t} />}
+      {top}
+      {controls}
       {flashKey > 0 && <div key={flashKey} className="fa-vf-flash" aria-hidden />}
     </div>
   );
