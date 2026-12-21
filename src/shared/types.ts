@@ -348,6 +348,10 @@ export interface SetRow {
   workStatus?: string | null;
   workStatusAt?: number | null;
   workStatusByName?: string | null;
+  /** "การตรวจสอบ" code (src/shared/matchcheck.ts); shown only for profiles with the switch on. */
+  matchCheck?: string | null;
+  matchCheckAt?: number | null;
+  matchCheckByName?: string | null;
 }
 
 /** A shared history filter card ("การ์ดตัวกรอง"): a named set of capture profiles. */

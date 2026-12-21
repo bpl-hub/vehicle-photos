@@ -15,7 +15,7 @@ export const PERMISSIONS = {
   'sets.hide': ['super_admin', 'admin'],
   /** Hide / unhide a WHOLE set from the list ("✓ ซ่อน" = checked). Owner 2026-12-11: reviewers too. */
   'sets.check': ['super_admin', 'admin', 'reviewer'],
-  /** Change a set's "สถานะงาน" (NODATA/OSBPL follow-up). Owner 2026-12-14: reviewers too. */
+  /** Change a set's "สถานะงาน" and "การตรวจสอบ" (NODATA/OSBPL follow-up). Owner 2026-12-14: reviewers too. */
   'sets.workStatus': ['super_admin', 'admin', 'reviewer'],
   'sets.remove': ['super_admin', 'admin'],
   'sets.restore': ['super_admin'],
@@ -65,7 +65,7 @@ export const PERMISSION_GROUPS: { title: string; items: PermissionSwitch[] }[] =
       { perms: ['sets.view'], label: 'ดูประวัติชุดรูปและรูปถ่าย', hint: 'ต้องเปิดข้อนี้ก่อน จึงเข้าแดชบอร์ดได้' },
       { perms: ['sets.check'], label: 'ซ่อนทั้งชุด (✓ ตรวจแล้ว) และเลิกซ่อน' },
       { perms: ['sets.viewHidden'], label: 'ดูชุดที่ซ่อนไว้' },
-      { perms: ['sets.workStatus'], label: 'เปลี่ยนสถานะงาน' },
+      { perms: ['sets.workStatus'], label: 'เปลี่ยนสถานะงาน และการตรวจสอบ (จับคู่)' },
       { perms: ['sets.editPlate'], label: 'แก้ทะเบียน / เลขพัสดุ และสั่งอ่านใหม่' },
       { perms: ['sets.hide'], label: 'ซ่อนรูปทีละรูปในชุด' },
       { perms: ['sets.remove'], label: 'ลบชุดออกจากประวัติ', hint: 'รูปใน Drive ยังอยู่' },

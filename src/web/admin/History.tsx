@@ -11,6 +11,7 @@ import { ocrSourceLabel } from './OcrPage';
 import { photoBaseName, photoFileName, savePhotos } from './savephotos';
 import { RefreshButton } from '../shared/RefreshButton';
 import { WORK_STATUSES, WORK_STATUS_LABELS, WORK_STATUS_NONE_LABEL, isWorkStatus } from '../../shared/workstatus';
+import { MATCH_CHECKS, MATCH_CHECK_LABELS, isMatchCheck } from '../../shared/matchcheck';
 
 type Dir = 'first' | 'next' | 'prev' | 'last';
 
@@ -35,10 +36,11 @@ export function History() {
   const [plateFilter, setPlateFilter] = useState('');
   /** "สถานะงาน" filter: '' = all, 'none' = not set yet, or a status code. */
   const [workStatusFilter, setWorkStatusFilter] = useState('');
-  const [profiles, setProfiles] = useState<{ id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean }[]>([]);
+  const [matchCheckFilter, setMatchCheckFilter] = useState('');
+  const [profiles, setProfiles] = useState<{ id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean }[]>([]);
   const [operators, setOperators] = useState<{ id: string; display_name: string; username: string; workflow_id: string }[]>([]);
   useEffect(() => {
-    api<{ profiles: { id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
+    api<{ profiles: { id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
     api<{ operators: any[] }>('GET', '/api/admin/operators').then((r) => setOperators(r.operators), () => undefined);
   }, []);
   /** Tick a new set of profiles; a chosen person outside them is cleared. */
@@ -111,6 +113,7 @@ export function History() {
       if (operatorId) params.set('operatorId', operatorId);
       if (plateFilter) params.set('plate', plateFilter);
       if (workStatusFilter) params.set('workStatus', workStatusFilter);
+      if (matchCheckFilter) params.set('matchCheck', matchCheckFilter);
       if (cursor) params.set('cursor', cursor);
       try {
         const res = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
@@ -132,7 +135,7 @@ export function History() {
         if (id === reqId.current) setLoading(false);
       }
     },
-    [pageSize, status, visibility, sort, range, startTime, endTime, q, timeError, workflowIds, operatorId, plateFilter, workStatusFilter],
+    [pageSize, status, visibility, sort, range, startTime, endTime, q, timeError, workflowIds, operatorId, plateFilter, workStatusFilter, matchCheckFilter],
   );
 
   // Any filter change restarts at the first page (debounced for typing).
@@ -205,6 +208,10 @@ export function History() {
   const workStatusNames = profiles.filter((p) => p.workStatusEnabled).map((p) => p.name).join('/');
   /** The "สถานะงาน" column: shown while the ticked profiles (or all) include one with the switch on. */
   const showWorkStatus = workStatusIds.size > 0 && (!workflowIds.length || workflowIds.some((id) => workStatusIds.has(id)));
+  /** Same for "การตรวจสอบ" ("ใช้การตรวจสอบ" switch, e.g. NODATA). */
+  const matchCheckIds = new Set(profiles.filter((p) => p.matchCheckEnabled).map((p) => p.id));
+  const matchCheckNames = profiles.filter((p) => p.matchCheckEnabled).map((p) => p.name).join('/');
+  const showMatchCheck = matchCheckIds.size > 0 && (!workflowIds.length || workflowIds.some((id) => matchCheckIds.has(id)));
   const plateHeader = rows.length > 0 && parcelRows === rows.length ? 'เลขพัสดุ' : parcelRows > 0 ? 'ทะเบียนรถ / เลขพัสดุ' : 'ทะเบียนรถ';
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -228,6 +235,7 @@ export function History() {
       if (operatorId) params.set('operatorId', operatorId);
       if (plateFilter) params.set('plate', plateFilter);
       if (workStatusFilter) params.set('workStatus', workStatusFilter);
+      if (matchCheckFilter) params.set('matchCheck', matchCheckFilter);
       if (cursor) params.set('cursor', cursor);
       const res: SetListResponse = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
       ids.push(...res.rows.map((r) => r.id));
@@ -243,7 +251,7 @@ export function History() {
     setExporting({ format, done: 0, total: 0, ctrl });
     const names = Object.fromEntries(profiles.map((p) => [p.id, p.name]));
     try {
-      const r = await exportSets(format, [...selected], names, (done, total) => setExporting({ format, done, total, ctrl }), ctrl.signal, workStatusIds);
+      const r = await exportSets(format, [...selected], names, (done, total) => setExporting({ format, done, total, ctrl }), ctrl.signal, workStatusIds, matchCheckIds);
       setExportNote({ ok: r.skipped === 0, text: r.skipped ? `เสร็จแล้ว · ข้าม ${r.skipped} รูปที่ดึงไม่ได้ (บอกไว้ท้ายไฟล์ด้วย)` : 'ส่งออกเสร็จแล้ว' });
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setExportNote({ ok: false, text: `ส่งออกไม่สำเร็จ: ${(e as Error).message}` });
@@ -412,6 +420,20 @@ export function History() {
             </select>
           </label>
         )}
+        {matchCheckIds.size > 0 && (
+          <label className="field">
+            <span>การตรวจสอบ ({matchCheckNames})</span>
+            <select className="input" value={matchCheckFilter} onChange={(e) => setMatchCheckFilter(e.target.value)}>
+              <option value="">ทั้งหมด</option>
+              <option value="none">ยังไม่ระบุ</option>
+              {MATCH_CHECKS.map((k) => (
+                <option key={k} value={k}>
+                  {MATCH_CHECK_LABELS[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {range && (
           <p className="small muted filters-note">
             ช่วงเวลา: <strong>{range.start} {startTime}</strong> → <strong>{range.end} {endTime}</strong> (เป็นช่วงต่อเนื่องช่วงเดียว รวมวินาทีสุดท้าย)
@@ -561,6 +583,7 @@ export function History() {
                 <th>รหัสชุดรูป</th>
                 <th>{plateHeader}</th>
                 <th>ผู้ถ่าย</th>
+                {showMatchCheck && <th>การตรวจสอบ</th>}
                 {showWorkStatus && <th>สถานะงาน</th>}
                 <th>รูป</th>
                 <th>การจัดเก็บ</th>
@@ -585,10 +608,12 @@ export function History() {
                   onDelete={me.can('sets.remove') ? () => setDeleting([r.id]) : undefined}
                   onHide={me.can('sets.check') ? () => void hideSet(r, !r.hidden) : undefined}
                   parcelOnly={parcelOnlyIds.has(r.workflowId ?? 'default')}
+                  matchCheckColumn={showMatchCheck}
+                  matchCheckOn={matchCheckIds.has(r.workflowId ?? 'default')}
                   workStatusColumn={showWorkStatus}
                   workStatusOn={workStatusIds.has(r.workflowId ?? 'default')}
                   canEditWorkStatus={me.can('sets.workStatus')}
-                  onWorkStatusSaved={(patch) => patchRow(r.id, patch)}
+                  onStatusSaved={(patch) => patchRow(r.id, patch)}
                   profileName={profiles.length > 1 ? profiles.find((p) => p.id === r.workflowId)?.name : undefined}
                   canEditPlate={me.can('sets.editPlate')}
                   onParcelSaved={(parcelNo) => patchRow(r.id, { parcelNo, parcelNoSource: parcelNo ? 'manual' : 'none', parcelCheck: parcelNo ? 'ok' : 'missing' })}
@@ -598,7 +623,7 @@ export function History() {
               ))}
               {!loading && rows.length === 0 && (
                 <tr>
-                  <td colSpan={showWorkStatus ? 9 : 8} className="empty">ไม่มีชุดรูปที่ตรงกับตัวกรอง</td>
+                  <td colSpan={8 + Number(showMatchCheck) + Number(showWorkStatus)} className="empty">ไม่มีชุดรูปที่ตรงกับตัวกรอง</td>
                 </tr>
               )}
             </tbody>
@@ -768,15 +793,21 @@ function Row({
   workStatusColumn,
   workStatusOn,
   canEditWorkStatus,
-  onWorkStatusSaved,
+  onStatusSaved,
+  matchCheckColumn,
+  matchCheckOn,
 }: {
   r: SetRow;
   /** The table has the "สถานะงาน" column. */
   workStatusColumn?: boolean;
   /** This set's profile has "ใช้สถานะงาน" on: show the status (dropdown if allowed). */
   workStatusOn?: boolean;
+  /** The table has the "การตรวจสอบ" column / this set's profile has "ใช้การตรวจสอบ" on. */
+  matchCheckColumn?: boolean;
+  matchCheckOn?: boolean;
+  /** May change both สถานะงาน and การตรวจสอบ (permission sets.workStatus). */
   canEditWorkStatus?: boolean;
-  onWorkStatusSaved?: (patch: Partial<SetRow>) => void;
+  onStatusSaved?: (patch: Partial<SetRow>) => void;
   /** Set taken with a parcel-only profile (e.g. NODATA): show just the parcel number. */
   parcelOnly?: boolean;
   checked: boolean;
@@ -863,10 +894,19 @@ function Row({
         {r.operator.name}
         {profileName && <div className="small muted">{profileName}</div>}
       </td>
+      {matchCheckColumn && (
+        <td>
+          {matchCheckOn ? (
+            <MatchCheckCell r={r} canEdit={!!canEditWorkStatus} onSaved={(p) => onStatusSaved?.(p)} />
+          ) : (
+            <span className="muted">—</span>
+          )}
+        </td>
+      )}
       {workStatusColumn && (
         <td>
           {workStatusOn ? (
-            <WorkStatusCell r={r} canEdit={!!canEditWorkStatus} onSaved={(p) => onWorkStatusSaved?.(p)} />
+            <WorkStatusCell r={r} canEdit={!!canEditWorkStatus} onSaved={(p) => onStatusSaved?.(p)} />
           ) : (
             <span className="muted">—</span>
           )}
@@ -1778,20 +1818,68 @@ function ParcelSourceTag({ source }: { source?: SetRow['parcelNoSource'] }) {
   return null;
 }
 
-/** "สถานะงาน" of one set: a dropdown that saves right away (or a label without the right). */
+/** "สถานะงาน" of one set. */
 function WorkStatusCell({ r, canEdit, onSaved }: { r: SetRow; canEdit: boolean; onSaved: (patch: Partial<SetRow>) => void }) {
+  return (
+    <ChoiceCell
+      label={`สถานะงาน ${r.publicId}`}
+      value={isWorkStatus(r.workStatus) ? r.workStatus : ''}
+      options={WORK_STATUSES.map((k) => [k, WORK_STATUS_LABELS[k]])}
+      at={r.workStatusAt}
+      byName={r.workStatusByName}
+      canEdit={canEdit}
+      save={async (v) => {
+        const res = await api<{ workStatus: string | null; workStatusAt: number; workStatusByName: string }>('PUT', `/api/admin/sets/${r.id}/work-status`, { status: v });
+        onSaved({ workStatus: res.workStatus, workStatusAt: res.workStatusAt, workStatusByName: res.workStatusByName });
+      }}
+    />
+  );
+}
+
+/** "การตรวจสอบ" of one set: จับคู่ได้ / จับคู่ไม่ได้. */
+function MatchCheckCell({ r, canEdit, onSaved }: { r: SetRow; canEdit: boolean; onSaved: (patch: Partial<SetRow>) => void }) {
+  return (
+    <ChoiceCell
+      label={`การตรวจสอบ ${r.publicId}`}
+      value={isMatchCheck(r.matchCheck) ? r.matchCheck : ''}
+      options={MATCH_CHECKS.map((k) => [k, MATCH_CHECK_LABELS[k]])}
+      at={r.matchCheckAt}
+      byName={r.matchCheckByName}
+      canEdit={canEdit}
+      save={async (v) => {
+        const res = await api<{ matchCheck: string | null; matchCheckAt: number; matchCheckByName: string }>('PUT', `/api/admin/sets/${r.id}/match-check`, { check: v });
+        onSaved({ matchCheck: res.matchCheck, matchCheckAt: res.matchCheckAt, matchCheckByName: res.matchCheckByName });
+      }}
+    />
+  );
+}
+
+/** A dropdown that saves right away (or a coloured label without the right), with who changed it. */
+function ChoiceCell({
+  label,
+  value,
+  options,
+  at,
+  byName,
+  canEdit,
+  save,
+}: {
+  label: string;
+  value: string;
+  options: [code: string, text: string][];
+  at?: number | null;
+  byName?: string | null;
+  canEdit: boolean;
+  save: (value: string | null) => Promise<void>;
+}) {
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
-  const value = isWorkStatus(r.workStatus) ? r.workStatus : '';
   const cls = `work-status ${value ? `ws-${value}` : 'ws-none'}`;
   async function choose(v: string) {
     setSaving(true);
     setErr('');
     try {
-      const res = await api<{ workStatus: string | null; workStatusAt: number; workStatusByName: string }>('PUT', `/api/admin/sets/${r.id}/work-status`, {
-        status: v || null,
-      });
-      onSaved({ workStatus: res.workStatus, workStatusAt: res.workStatusAt, workStatusByName: res.workStatusByName });
+      await save(v || null);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -1801,22 +1889,22 @@ function WorkStatusCell({ r, canEdit, onSaved }: { r: SetRow; canEdit: boolean; 
   return (
     <div className="work-status-cell">
       {canEdit ? (
-        <select className={cls} value={value} disabled={saving} onChange={(e) => void choose(e.target.value)} aria-label={`สถานะงาน ${r.publicId}`}>
+        <select className={cls} value={value} disabled={saving} onChange={(e) => void choose(e.target.value)} aria-label={label}>
           <option value="">{WORK_STATUS_NONE_LABEL}</option>
-          {WORK_STATUSES.map((k) => (
+          {options.map(([k, text]) => (
             <option key={k} value={k}>
-              {WORK_STATUS_LABELS[k]}
+              {text}
             </option>
           ))}
         </select>
       ) : value ? (
-        <span className={`${cls} work-status-label`}>{WORK_STATUS_LABELS[value]}</span>
+        <span className={`${cls} work-status-label`}>{options.find(([k]) => k === value)?.[1]}</span>
       ) : (
         <span className="muted">ยังไม่ระบุ</span>
       )}
-      {value && r.workStatusAt != null && (
+      {value && at != null && (
         <div className="work-status-meta muted">
-          แก้โดย {r.workStatusByName ?? '—'} · {shortWhen(r.workStatusAt)}
+          แก้โดย {byName ?? '—'} · {shortWhen(at)}
         </div>
       )}
       {err && <div className="small text-bad">{err}</div>}
