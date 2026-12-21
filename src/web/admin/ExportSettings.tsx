@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { EXPORT_FORMATS, EXPORT_FORMAT_LABELS, EXPORT_ROLES, QUOTA_ROLES, type ExportConfig, type QuotaRole } from '../../shared/exports';
+import { ROLE_LABELS as ROLE_LABEL } from '../../shared/permissions';
 
-const ROLE_LABEL: Record<QuotaRole, string> = { super_admin: 'ผู้ดูแลสูงสุด', admin: 'ผู้ดูแล', reviewer: 'ผู้ตรวจสอบ' };
-
-/** Super Admin card on the Members page: who may export which file kind, and the daily limits. */
-export function ExportSettings() {
+/** Super Admin card on the roles tab (`roles` = those allowed to export at all): who may export which file kind, and the daily limits. */
+export function ExportSettings({ roles }: { roles: QuotaRole[] }) {
   const [cfg, setCfg] = useState<ExportConfig | null>(null);
   const [used, setUsed] = useState(0);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -61,7 +60,7 @@ export function ExportSettings() {
                 </tr>
               </thead>
               <tbody>
-                {QUOTA_ROLES.map((r) => (
+                {QUOTA_ROLES.filter((r) => roles.includes(r)).map((r) => (
                   <tr key={r}>
                     <td>{ROLE_LABEL[r]}</td>
                     {EXPORT_FORMATS.map((f) => (
@@ -94,7 +93,7 @@ export function ExportSettings() {
               </tbody>
             </table>
           </div>
-          <p className="small muted">0 = ปิดการส่งออกของบทบาทนั้น · ปรับรายคนได้ในตารางสมาชิกด้านบน (ช่อง “ส่งออก/วัน”)</p>
+          <p className="small muted">0 = ปิดการส่งออกของบทบาทนั้น · แสดงเฉพาะบทบาทที่เปิด “ส่งออกได้” · ปรับรายคนได้ในแท็บสมาชิก (ช่อง “ส่งออก/วัน”)</p>
         </div>
         <div className="form-grid">
           {EXPORT_FORMATS.map((f) => (

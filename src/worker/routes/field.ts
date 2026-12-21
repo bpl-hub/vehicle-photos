@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppBindings } from '../env';
 import type { BeginImageRequest, CompleteImageRequest, FieldBootstrap } from '../../shared/types';
 import { login, logout, requireSession, validateNewPassword, createPasswordHash, revokeUserSessions } from '../auth/session';
+import { can } from '../auth/permissions';
 import { verifyPassword } from '../crypto';
 import { ApiError, badRequest, clientIp, forbidden, notFound, readJson, str } from '../util';
 import { getCurrentWorkflow, getLanguages, getProfileFieldSettings, getScanPresets, getSettings, getTranslationOverrides, listSwitchableProfiles } from '../services/config';
@@ -31,15 +32,12 @@ field.use('/*', requireSession('field'));
 /** Presence ping: the auth middleware refreshes the session's last-seen time. */
 field.get('/ping', (c) => c.json({ ok: true }));
 
-/** Roles that may switch the capture profile on their own phone (idea K). */
-const PROFILE_SWITCH_ROLES = new Set(['super_admin', 'admin']);
-
 field.get('/bootstrap', async (c) => {
   const user = c.get('user');
   const accountWorkflowId = user.workflowId ?? 'default';
-  // Idea K: admins may pick another profile for this phone only (?workflow=<id>). Anyone else, or an
+  // Idea K: members with field.switchProfile (default: admins) may pick another profile for this phone only (?workflow=<id>). Anyone else, or an
   // unknown/archived id, gets the profile set on their account. The account itself is never changed.
-  const canSwitch = PROFILE_SWITCH_ROLES.has(user.role);
+  const canSwitch = can(user, 'field.switchProfile');
   const profiles = canSwitch ? await listSwitchableProfiles(c.env) : undefined;
   const asked = c.req.query('workflow');
   const workflowId = canSwitch && asked && profiles!.some((p) => p.id === asked) ? asked : accountWorkflowId;

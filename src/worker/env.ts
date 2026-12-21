@@ -43,6 +43,10 @@ export interface AuthUser {
   username: string;
   displayName: string;
   role: import('../shared/types').Role;
+  /** What this member may do right now (role defaults + the Super Admin's changes). */
+  permissions: import('../shared/permissions').Permission[];
+  /** Roles this member may create and manage. */
+  manageableRoles: import('../shared/types').Role[];
   language: string | null;
   hasPin: boolean;
   mustChangePassword: boolean;

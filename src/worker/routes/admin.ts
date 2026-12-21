@@ -13,7 +13,8 @@ import {
   validateNewPassword,
   revokeUserSessions,
 } from '../auth/session';
-import { can, manageableRoles, permissionsFor } from '../auth/permissions';
+import { can, getRoleOverrides, saveRolePermissions, validatePermissions, validateRole } from '../auth/permissions';
+import { EDITABLE_ROLES, effectivePermissions, type Permission } from '../../shared/permissions';
 import { hashPassword, verifyPassword } from '../crypto';
 import { ApiError, badRequest, clientIp, forbidden, int, notFound, randomToken, readJson, sha256Hex, str, uuid } from '../util';
 import {
@@ -105,13 +106,13 @@ admin.get('/me', async (c) => {
   const settings = await getSettings(c.env);
   return c.json({
     user,
-    permissions: permissionsFor(user.role),
-    manageableRoles: manageableRoles(user.role),
+    permissions: user.permissions,
+    manageableRoles: user.manageableRoles,
     demo: isDemo(c.env),
     settings: { defaultLanguage: settings.defaultLanguage, unknownPlateLabel: settings.unknownPlateLabel },
-    export: can(user.role, 'sets.export') ? await exportStatus(c.env, user) : null,
+    export: can(user, 'sets.export') ? await exportStatus(c.env, user) : null,
     today: bangkokDate(Date.now()),
-    alerts: can(user.role, 'storage.view') ? await activeAlerts(c.env) : [],
+    alerts: can(user, 'storage.view') ? await activeAlerts(c.env) : [],
   });
 });
 
@@ -229,7 +230,7 @@ admin.post('/sets/bulk-remove', requirePermission('sets.remove'), async (c) => {
   if (!Array.isArray(ids) || !ids.length) throw badRequest('กรุณาเลือกอย่างน้อย 1 ชุด');
   if (ids.length > 500) throw badRequest('ลบได้ครั้งละไม่เกิน 500 ชุด');
   const user = c.get('user');
-  if (trashDrive && !can(user.role, 'drive.trash')) throw forbidden('เฉพาะผู้ดูแลสูงสุดที่ลบรูปใน Drive ได้');
+  if (trashDrive && !can(user, 'drive.trash')) throw forbidden('เฉพาะผู้ดูแลสูงสุดที่ลบรูปใน Drive ได้');
   const unique = [...new Set(ids.map(String))];
   const now = Date.now();
   // Few queries regardless of count (D1 per-request query limit): one read, chunked updates, one audit row.
@@ -241,7 +242,7 @@ admin.post('/sets/bulk-remove', requirePermission('sets.remove'), async (c) => {
     )
       .bind(...chunk)
       .all<{ id: string; public_id: string; hidden_at: number | null }>();
-    visible.push(...results.filter((r) => !r.hidden_at || can(user.role, 'sets.viewHidden')));
+    visible.push(...results.filter((r) => !r.hidden_at || can(user, 'sets.viewHidden')));
   }
   for (let i = 0; i < visible.length; i += 90) {
     const chunk = visible.slice(i, i + 90).map((r) => r.id);
@@ -396,7 +397,7 @@ async function serveImage(c: any, imageId: string, kind: CacheKind, allowOld: bo
   const img = await env.DB.prepare(`SELECT * FROM images WHERE id = ?`).bind(imageId).first();
   if (!img || !img.uploaded_at) throw notFound('Image not available.');
   const round = await loadVisibleSet(env, c.get('user'), img.round_id);
-  if (img.hidden_at && !can(c.get('user').role, 'sets.hide')) throw notFound('Image not available.');
+  if (img.hidden_at && !can(c.get('user'), 'sets.hide')) throw notFound('Image not available.');
   if (round.drive_trashed_at) throw new ApiError(410, 'drive_trashed', 'รูปของชุดนี้ถูกย้ายไปถังขยะ Drive แล้ว');
   const settings = await getSettings(env);
   const recent = isRecent(round.op_date, settings, Date.now());
@@ -513,7 +514,7 @@ admin.put('/settings', requirePermission('config.edit'), async (c) => {
   // Storage/Drive-related settings are Super Admin only.
   const superOnly: (keyof AppSettings)[] = ['driveRootFolderId', 'cacheQuotaBytes', 'cacheThresholdPct', 'cacheTargetPct', 'dbQuotaBytes', 'dbThresholdPct', 'keepOriginals', 'ocrProvider', 'visionMonthlyFree', 'visionCapPct'];
   for (const k of superOnly) {
-    if (k in patch && patch[k] !== current[k] && !can(user.role, 'drive.manage')) throw forbidden(`Only a Super Admin can change ${k}.`);
+    if (k in patch && patch[k] !== current[k] && !can(user, 'drive.manage')) throw forbidden(`Only a Super Admin can change ${k}.`);
   }
   const next = validateSettingsPatch(patch, current);
   if (next.driveRootFolderId !== current.driveRootFolderId && !isDemo(c.env)) {
@@ -749,9 +750,38 @@ admin.put('/translations', requirePermission('config.edit'), async (c) => {
 
 // ---------- Members & permissions ----------
 function assertCanManage(actor: AuthUser, targetRole: Role, newRole?: Role) {
-  const roles = manageableRoles(actor.role);
+  const roles = actor.manageableRoles;
   if (!roles.includes(targetRole) || (newRole && !roles.includes(newRole))) throw forbidden('คุณจัดการผู้ใช้บทบาทนี้ไม่ได้');
 }
+
+/** What each editable role may do now, and how many active members it affects. */
+async function rolesOverview(env: AppBindings['Bindings']) {
+  const [overrides, counts] = await Promise.all([
+    getRoleOverrides(env),
+    env.DB.prepare(`SELECT role, COUNT(*) AS n FROM users WHERE deleted_at IS NULL AND disabled = 0 GROUP BY role`).all<{ role: Role; n: number }>(),
+  ]);
+  const members = Object.fromEntries(counts.results.map((r) => [r.role, r.n])) as Partial<Record<Role, number>>;
+  const permissions = Object.fromEntries(EDITABLE_ROLES.map((r) => [r, effectivePermissions(r, overrides)])) as Record<string, Permission[]>;
+  return { permissions, members };
+}
+
+admin.get('/roles', requirePermission('roles.manage'), async (c) => c.json(await rolesOverview(c.env)));
+
+/** Set exactly which editable permissions a role has. Applies to its members from their next request. */
+admin.put('/roles/:role', requirePermission('roles.manage'), async (c) => {
+  const role = validateRole(c.req.param('role'));
+  const wanted = validatePermissions((await readJson<{ permissions: unknown }>(c)).permissions);
+  const actor = c.get('user');
+  const now = Date.now();
+  const before = effectivePermissions(role, await getRoleOverrides(c.env));
+  await saveRolePermissions(c.env, role, wanted, actor.id, now);
+  const overview = await rolesOverview(c.env);
+  const after = overview.permissions[role];
+  const added = after.filter((p) => !before.includes(p));
+  const removed = before.filter((p) => !after.includes(p));
+  if (added.length || removed.length) await audit(c.env, actor, 'role.permissions_updated', { type: 'role', id: role }, { added, removed }, clientIp(c), now);
+  return c.json(overview);
+});
 
 /** Temporary passwords avoid look-alike characters (0/O, 1/l/I) so they can be read off a screen and typed. */
 function tempPassword() {
@@ -768,7 +798,7 @@ async function clearLoginLocks(env: AppBindings['Bindings'], username: string) {
 
 /** Presence ping: the auth middleware refreshes the session's last-seen time. */
 // The presence ping (every 5.5 min) also carries the alerts, so the warning bar costs no extra request.
-admin.get('/ping', async (c) => c.json({ ok: true, alerts: can(c.get('user').role, 'storage.view') ? await activeAlerts(c.env) : undefined }));
+admin.get('/ping', async (c) => c.json({ ok: true, alerts: can(c.get('user'), 'storage.view') ? await activeAlerts(c.env) : undefined }));
 
 // ---------- Alerts: D1 quota, Drive storage, Local OCR offline ----------
 admin.get('/alerts', requirePermission('storage.view'), async (c) => {

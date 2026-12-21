@@ -387,14 +387,14 @@ export function History() {
             <option value="all">ทั้งหมด</option>
           </select>
         </label>
-        {me.can('sets.viewHidden') && (
+        {(me.can('sets.viewHidden') || me.can('sets.viewRemoved')) && (
           <label className="field">
             <span>การแสดงผล</span>
             <select className="input" value={visibility} onChange={(e) => setVisibility(e.target.value)}>
               <option value="normal">ปกติ</option>
-              <option value="hidden">ซ่อนอยู่</option>
+              {me.can('sets.viewHidden') && <option value="hidden">ซ่อนอยู่</option>}
               {me.can('sets.viewRemoved') && <option value="removed">ลบออกจากประวัติแล้ว</option>}
-              {me.can('sets.viewRemoved') && <option value="all">ทั้งหมด</option>}
+              {me.can('sets.viewRemoved') && me.can('sets.viewHidden') && <option value="all">ทั้งหมด</option>}
             </select>
           </label>
         )}

@@ -75,7 +75,7 @@ describe('export rights per role', () => {
   });
 
   it('Super Admin is always allowed every format', async () => {
-    await setConfig({ formats: { admin: { excel: false, pdf: false, csv: false }, reviewer: { excel: false, pdf: false, csv: false } } });
+    await setConfig({ formats: { admin: { excel: false, pdf: false, csv: false }, reviewer: { excel: false, pdf: false, csv: false }, operator: { excel: false, pdf: false, csv: false } } });
     const me = await su.json('GET', '/api/admin/me');
     expect(me.body.export.formats).toEqual(['excel', 'pdf', 'csv']);
     const { client } = await loggedIn('admin', 'admin');
@@ -97,7 +97,7 @@ describe('quotas', () => {
   });
 
   it('limits exports per person per day, with a personal override', async () => {
-    await setConfig({ perDay: { super_admin: 5, admin: 2, reviewer: 5 } });
+    await setConfig({ perDay: { super_admin: 5, admin: 2, reviewer: 5, operator: 5 } });
     const { client, user } = await loggedIn('admin', 'admin');
     const id = await insertSet();
     expect((await client.json('POST', '/api/admin/exports', { setIds: [id], format: 'csv' })).status).toBe(200);

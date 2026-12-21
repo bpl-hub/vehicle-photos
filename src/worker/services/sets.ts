@@ -20,8 +20,8 @@ export async function loadVisibleSet(env: Env, user: AuthUser, id: string) {
     .bind(id)
     .first<any>();
   if (!r) throw notFound('Photo set not found.');
-  if (r.removed_at && !can(user.role, 'sets.viewRemoved')) throw notFound('Photo set not found.');
-  if (r.hidden_at && !can(user.role, 'sets.viewHidden')) throw notFound('Photo set not found.');
+  if (r.removed_at && !can(user, 'sets.viewRemoved')) throw notFound('Photo set not found.');
+  if (r.hidden_at && !can(user, 'sets.viewHidden')) throw notFound('Photo set not found.');
   return r;
 }
 
@@ -60,7 +60,7 @@ export async function setDetails(env: Env, user: AuthUser, id: string, settings:
         // Recent sets: images come from cache or fall back to Drive. Cache mode: only cached copies.
         // A hidden photo is shown only to people who may hide/unhide it.
         const canShow =
-          !r.drive_trashed_at && i.active && i.uploaded_at && (!i.hidden_at || can(user.role, 'sets.hide')) && (recent || kinds.has('display') || kinds.has('thumb'));
+          !r.drive_trashed_at && i.active && i.uploaded_at && (!i.hidden_at || can(user, 'sets.hide')) && (recent || kinds.has('display') || kinds.has('thumb'));
         return {
           id: i.id,
           version: i.version,
@@ -121,7 +121,7 @@ export type SetAction = 'hide' | 'unhide' | 'remove' | 'restore';
  */
 export async function changeVisibility(env: Env, user: AuthUser, id: string, action: SetAction, ip: string, now = Date.now()) {
   const perm = action === 'hide' || action === 'unhide' ? 'sets.check' : action === 'remove' ? 'sets.remove' : 'sets.restore';
-  if (!can(user.role, perm)) throw forbidden();
+  if (!can(user, perm)) throw forbidden();
   const r = await loadVisibleSet(env, user, id);
   const sql = {
     hide: `UPDATE rounds SET hidden_at = ?1, hidden_by = ?2, updated_at = ?1 WHERE id = ?3`,
@@ -138,7 +138,7 @@ export async function changeVisibility(env: Env, user: AuthUser, id: string, act
  * Two rows read (image + set), one written, plus the audit row.
  */
 export async function changeImageVisibility(env: Env, user: AuthUser, imageId: string, hide: boolean, ip: string, now = Date.now()) {
-  if (!can(user.role, 'sets.hide')) throw forbidden();
+  if (!can(user, 'sets.hide')) throw forbidden();
   const img = await env.DB.prepare(`SELECT id, round_id, step_id, version, hidden_at FROM images WHERE id = ?`).bind(imageId).first<any>();
   if (!img) throw notFound('Image not found.');
   const r = await loadVisibleSet(env, user, img.round_id);
@@ -151,7 +151,7 @@ export async function changeImageVisibility(env: Env, user: AuthUser, imageId: s
 }
 
 export async function updatePlate(env: Env, user: AuthUser, id: string, text: string, ip: string, now = Date.now()) {
-  if (!can(user.role, 'sets.editPlate')) throw forbidden();
+  if (!can(user, 'sets.editPlate')) throw forbidden();
   const r = await loadVisibleSet(env, user, id);
   const clean = (text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
   if (clean.length > 60) throw badRequest('ทะเบียนยาวเกิน 60 ตัวอักษร');

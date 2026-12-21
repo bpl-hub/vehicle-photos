@@ -56,6 +56,7 @@ export function AuditLog() {
               <option value="">ทั้งหมด</option>
               <option value="set.">ชุดรูป</option>
               <option value="user.">สมาชิก</option>
+              <option value="role.">บทบาทและสิทธิ์</option>
               <option value="workflow.">ขั้นตอนการถ่าย</option>
               <option value="translations.">คำแปล</option>
               <option value="settings.">การตั้งค่า</option>

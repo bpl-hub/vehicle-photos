@@ -1,9 +1,9 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { AppBindings, AuthUser, Env } from '../env';
-import { ADMIN_ROLES, FIELD_ROLES, type Role } from '../../shared/types';
+import { effectivePermissions, manageableRolesFor, type RoleOverrides } from '../../shared/permissions';
 import { ApiError, forbidden, randomToken, sha256Hex } from '../util';
-import { can, type Permission } from './permissions';
+import { can, getRoleOverrides, parseOverrides, ROLE_PERMISSIONS_KEY, type Permission } from './permissions';
 import { hashPassword, verifyPassword } from '../crypto';
 
 export type SessionKind = 'field' | 'admin';
@@ -18,7 +18,8 @@ export const COOKIE: Record<SessionKind, { name: string; path: string; ttlMs: nu
   admin: { name: 'vp_admin', path: '/api/admin', ttlMs: 12 * 3600_000 },
 };
 
-const ALLOWED_ROLES: Record<SessionKind, Role[]> = { field: FIELD_ROLES, admin: ADMIN_ROLES };
+/** The permission needed to sign in to each app at all. */
+const APP_PERMISSION: Record<SessionKind, Permission> = { field: 'field.use', admin: 'sets.view' };
 /** Per-account lock after 5 failures; per-IP lock is looser because field teams often share one NAT IP. */
 const lockFailsFor = (key: string) => (key.startsWith('ip:') ? 30 : 5);
 const LOCK_MS = 15 * 60_000;
@@ -78,7 +79,8 @@ export async function login(c: Context<AppBindings>, kind: SessionKind, username
     throw new ApiError(401, 'invalid_credentials', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง (ใช้ชื่อผู้ใช้ภาษาอังกฤษ ไม่ใช่ชื่อที่แสดง)');
   }
   if (row.disabled) throw new ApiError(403, 'disabled', 'บัญชีนี้ถูกปิดใช้งาน');
-  if (!ALLOWED_ROLES[kind].includes(row.role)) {
+  const user = toAuthUser(row, await getRoleOverrides(env));
+  if (!can(user, APP_PERMISSION[kind])) {
     throw forbidden(kind === 'admin' ? 'บัญชีนี้ไม่มีสิทธิ์ใช้แดชบอร์ดผู้ดูแล' : 'บัญชีนี้ไม่มีสิทธิ์ใช้แอปภาคสนาม');
   }
   await env.DB.prepare(`DELETE FROM login_attempts WHERE key = ?`).bind(keys[0]).run();
@@ -97,7 +99,7 @@ export async function login(c: Context<AppBindings>, kind: SessionKind, username
     sameSite: 'Strict',
     maxAge: Math.floor(cfg.ttlMs / 1000),
   });
-  return toAuthUser(row);
+  return user;
 }
 
 export async function logout(c: Context<AppBindings>, kind: SessionKind) {
@@ -108,12 +110,14 @@ export async function logout(c: Context<AppBindings>, kind: SessionKind) {
   deleteCookie(c, COOKIE[kind].name, { path: COOKIE[kind].path });
 }
 
-export function toAuthUser(row: any): AuthUser {
+export function toAuthUser(row: any, overrides: RoleOverrides): AuthUser {
   return {
     id: row.id,
     username: row.username,
     displayName: row.display_name,
     role: row.role,
+    permissions: effectivePermissions(row.role, overrides),
+    manageableRoles: manageableRolesFor(row.role, overrides),
     language: row.language ?? null,
     hasPin: !!row.pin_hash,
     mustChangePassword: !!row.must_change_password,
@@ -134,23 +138,25 @@ export function requireSession(kind: SessionKind): MiddlewareHandler<AppBindings
     if (!token) throw new ApiError(401, 'unauthenticated', 'กรุณาเข้าสู่ระบบ');
     const id = await sha256Hex(token);
     const row = await c.env.DB.prepare(
-      `SELECT s.id AS sid, s.kind, s.expires_at, s.revoked_at, s.last_seen_at, u.*
-       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
+      `SELECT s.id AS sid, s.kind, s.expires_at, s.revoked_at, s.last_seen_at, u.*,
+         (SELECT value FROM settings WHERE key = ?2) AS role_overrides
+       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?1`,
     )
-      .bind(id)
+      .bind(id, ROLE_PERMISSIONS_KEY)
       .first<any>();
     if (!row || row.kind !== kind || row.revoked_at || row.expires_at < now) {
       throw new ApiError(401, 'unauthenticated', 'หมดเวลาการใช้งาน กรุณาเข้าสู่ระบบใหม่');
     }
     if (row.disabled) throw new ApiError(401, 'unauthenticated', 'This account is disabled.');
-    if (!ALLOWED_ROLES[kind].includes(row.role)) throw forbidden();
+    const user = toAuthUser(row, parseOverrides(row.role_overrides));
+    if (!can(user, APP_PERMISSION[kind])) throw forbidden();
     // Sliding expiry, written at most every 5 minutes to save D1 writes.
     if (now - row.last_seen_at > 5 * 60_000) {
       await c.env.DB.prepare(`UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?`)
         .bind(now, now + COOKIE[kind].ttlMs, id)
         .run();
     }
-    c.set('user', toAuthUser(row));
+    c.set('user', user);
     c.set('sessionId', id);
     await next();
   };
@@ -159,13 +165,13 @@ export function requireSession(kind: SessionKind): MiddlewareHandler<AppBindings
 export function requirePermission(perm: Permission): MiddlewareHandler<AppBindings> {
   return async (c, next) => {
     const user = c.get('user');
-    if (!user || !can(user.role, perm)) throw forbidden();
+    if (!user || !can(user, perm)) throw forbidden();
     await next();
   };
 }
 
 export function assertPermission(user: AuthUser, perm: Permission) {
-  if (!can(user.role, perm)) throw forbidden();
+  if (!can(user, perm)) throw forbidden();
 }
 
 export async function revokeUserSessions(env: Env, userId: string, now = Date.now()) {
