@@ -49,6 +49,7 @@ import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound,
 import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionConfigured, visionPeriod, visionUsage } from '../services/ocr';
 import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { isWorkStatus } from '../../shared/workstatus';
+import { isMatchCheck } from '../../shared/matchcheck';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
 import { demoGet } from '../drive/demo';
@@ -182,6 +183,10 @@ function parseHistoryQuery(q: Record<string, string>): HistoryQuery {
   if (q.workStatus) {
     if (q.workStatus !== 'none' && !isWorkStatus(q.workStatus)) throw badRequest('Invalid work status filter.');
     out.workStatus = q.workStatus as HistoryQuery['workStatus'];
+  }
+  if (q.matchCheck) {
+    if (q.matchCheck !== 'none' && !isMatchCheck(q.matchCheck)) throw badRequest('Invalid match check filter.');
+    out.matchCheck = q.matchCheck as HistoryQuery['matchCheck'];
   }
   if (q.status) {
     if (!['finalized', 'open', 'abandoned', 'all'].includes(q.status)) throw badRequest('Invalid status filter.');
@@ -375,6 +380,28 @@ admin.put('/sets/:id/work-status', requirePermission('sets.workStatus'), async (
   return c.json({ ok: true, workStatus: next, workStatusAt: now, workStatusByName: user.displayName });
 });
 
+/** "การตรวจสอบ" of one set (null = ยังไม่ระบุ). Same right as สถานะงาน; only for profiles with the switch on. */
+admin.put('/sets/:id/match-check', requirePermission('sets.workStatus'), async (c) => {
+  const { check } = await readJson<{ check: string | null }>(c);
+  if (check != null && !isMatchCheck(check)) throw badRequest('ไม่รู้จักผลการตรวจสอบนี้');
+  const id = c.req.param('id');
+  const user = c.get('user');
+  const r = await loadVisibleSet(c.env, user, id);
+  const wf = await c.env.DB.prepare(`SELECT match_check_enabled FROM workflows WHERE id = ?`)
+    .bind(r.workflow_id ?? 'default')
+    .first<{ match_check_enabled: number }>();
+  if (!wf?.match_check_enabled) throw badRequest('รูปแบบการถ่ายของชุดนี้ไม่ได้เปิด "ใช้การตรวจสอบ"');
+  const now = Date.now();
+  const next = check ?? null;
+  if ((r.match_check ?? null) !== next) {
+    await c.env.DB.prepare(`UPDATE rounds SET match_check = ?, match_check_at = ?, match_check_by = ? WHERE id = ?`)
+      .bind(next, now, user.id, id)
+      .run();
+    await audit(c.env, user, 'set.match_check', { type: 'set', id }, { from: r.match_check ?? null, to: next }, clientIp(c), now);
+  }
+  return c.json({ ok: true, matchCheck: next, matchCheckAt: now, matchCheckByName: user.displayName });
+});
+
 admin.put('/sets/:id/plate', requirePermission('sets.editPlate'), async (c) => {
   const { plate } = await readJson<{ plate: string }>(c);
   const id = c.req.param('id');
@@ -557,12 +584,18 @@ admin.post('/workflows', requirePermission('config.edit'), async (c) => {
 
 admin.patch('/workflows/:id', requirePermission('config.edit'), async (c) => {
   const id = c.req.param('id');
-  const { name, workStatusEnabled } = await readJson<{ name?: string; workStatusEnabled?: boolean }>(c);
+  const { name, workStatusEnabled, matchCheckEnabled } = await readJson<{ name?: string; workStatusEnabled?: boolean; matchCheckEnabled?: boolean }>(c);
   if (!(await profileExists(c.env, id))) throw notFound('ไม่พบรูปแบบการถ่ายนี้');
   // "ใช้สถานะงาน" switch only (no rename): values already chosen are kept when it is turned off.
   if (name === undefined && typeof workStatusEnabled === 'boolean') {
     await c.env.DB.prepare(`UPDATE workflows SET work_status_enabled = ? WHERE id = ?`).bind(workStatusEnabled ? 1 : 0, id).run();
     await audit(c.env, c.get('user'), 'workflow_profile.work_status', { type: 'workflow', id }, { enabled: workStatusEnabled }, clientIp(c));
+    return c.json({ ok: true });
+  }
+  // "ใช้การตรวจสอบ" switch: same rules.
+  if (name === undefined && typeof matchCheckEnabled === 'boolean') {
+    await c.env.DB.prepare(`UPDATE workflows SET match_check_enabled = ? WHERE id = ?`).bind(matchCheckEnabled ? 1 : 0, id).run();
+    await audit(c.env, c.get('user'), 'workflow_profile.match_check', { type: 'workflow', id }, { enabled: matchCheckEnabled }, clientIp(c));
     return c.json({ ok: true });
   }
   await c.env.DB.prepare(`UPDATE workflows SET name = ? WHERE id = ?`).bind(str(name, 'name', { min: 1, max: 40 }), id).run();

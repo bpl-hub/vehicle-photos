@@ -418,6 +418,8 @@ html.vp-idle .hy, html.vp-idle .hy *, html.vp-idle .btn-game::after { animation-
 .work-status.ws-pmd_review { border-color: #d08a1a; background: #fff4dc; color: #8a5400; }
 .work-status.ws-return_aaa { border-color: #3b74c4; background: #e8f0fc; color: #1e4f96; }
 .work-status.ws-return_customer { border-color: #8a4fc0; background: #f3eafc; color: #5d2a8c; }
+.work-status.ws-matched { border-color: #3f9a50; background: #e3f4e4; color: #1d6b2c; }
+.work-status.ws-unmatched { border-color: #cf4a3f; background: #fde8e6; color: #a3231a; }
 .work-status-meta { font-size: 11px; margin-top: 3px; white-space: nowrap; }
 .work-status-switch { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .work-status-switch .small { margin: 4px 0 0 26px; }

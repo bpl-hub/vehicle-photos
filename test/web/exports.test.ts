@@ -32,16 +32,24 @@ describe('CSV export', () => {
     const lines = csv.trimEnd().split('\r\n');
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('ลิงก์โฟลเดอร์ Drive');
-    expect(lines[1]).toContain('PF-000001,ทั่วไป,กข 1234 กรุงเทพมหานคร,A102,TH47014ZZ3K93C,"สมชาย, ""ช่าง""",,3/3,เสร็จสมบูรณ์,https://drive.google.com/drive/folders/abc');
+    expect(lines[1]).toContain('PF-000001,ทั่วไป,กข 1234 กรุงเทพมหานคร,A102,TH47014ZZ3K93C,"สมชาย, ""ช่าง""",,,3/3,เสร็จสมบูรณ์,https://drive.google.com/drive/folders/abc');
   });
 
   it('สถานะงาน: Thai label only for profiles with the switch on', () => {
     const nodata = { ...set, workflowId: 'wf_nodata', workStatus: 'return_aaa' };
     const off = { ...set, id: 'r2', workflowId: 'default', workStatus: 'return_aaa' };
     const lines = buildCsv([nodata, off], { default: 'ทั่วไป', wf_nodata: 'NODATA' }, new Set(['wf_nodata'])).trimEnd().split('\r\n');
-    expect(lines[0]).toContain('ผู้ถ่าย,สถานะงาน,จำนวนรูป');
+    expect(lines[0]).toContain('ผู้ถ่าย,การตรวจสอบ,สถานะงาน,จำนวนรูป');
     expect(lines[1]).toContain(',รอตีกลับ AAA,3/3,');
-    expect(lines[2]).toContain('"สมชาย, ""ช่าง""",,3/3,');
+    expect(lines[2]).toContain('"สมชาย, ""ช่าง""",,,3/3,');
+  });
+
+  it('การตรวจสอบ: Thai label only for profiles with the switch on', () => {
+    const nodata = { ...set, workflowId: 'wf_nodata', matchCheck: 'unmatched' };
+    const off = { ...set, id: 'r2', workflowId: 'default', matchCheck: 'unmatched' };
+    const lines = buildCsv([nodata, off], {}, new Set(), new Set(['wf_nodata'])).trimEnd().split('\r\n');
+    expect(lines[1]).toContain('"สมชาย, ""ช่าง""",จับคู่ไม่ได้,,3/3,');
+    expect(lines[2]).toContain('"สมชาย, ""ช่าง""",,,3/3,');
   });
 });
 

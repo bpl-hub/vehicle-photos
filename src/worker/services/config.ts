@@ -97,16 +97,17 @@ function rowToWorkflow(r: { id: number; steps: string; note: string | null; crea
 
 export async function listProfiles(env: Env) {
   const { results } = await env.DB.prepare(
-    `SELECT w.id, w.name, w.sort, w.work_status_enabled,
+    `SELECT w.id, w.name, w.sort, w.work_status_enabled, w.match_check_enabled,
        (SELECT COUNT(*) FROM users u WHERE COALESCE(u.workflow_id, 'default') = w.id AND u.disabled = 0) AS user_count,
        (SELECT MAX(v.id) FROM workflow_versions v WHERE v.workflow_id = w.id) AS current_version,
        (SELECT v.steps FROM workflow_versions v WHERE v.workflow_id = w.id ORDER BY v.id DESC LIMIT 1) AS steps
      FROM workflows w WHERE w.archived_at IS NULL ORDER BY w.sort, w.created_at`,
-  ).all<{ id: string; name: string; sort: number; work_status_enabled: number; user_count: number; current_version: number | null; steps: string | null }>();
-  return results.map(({ steps, work_status_enabled, ...p }) => ({
+  ).all<{ id: string; name: string; sort: number; work_status_enabled: number; match_check_enabled: number; user_count: number; current_version: number | null; steps: string | null }>();
+  return results.map(({ steps, work_status_enabled, match_check_enabled, ...p }) => ({
     ...p,
     parcelOnly: isParcelOnly(safeSteps(steps)),
     workStatusEnabled: !!work_status_enabled,
+    matchCheckEnabled: !!match_check_enabled,
   }));
 }
 

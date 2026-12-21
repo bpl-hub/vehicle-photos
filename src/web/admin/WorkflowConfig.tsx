@@ -10,7 +10,7 @@ import { formatBangkok } from '../../shared/time';
 import { ScanSettings } from './ScanSettings';
 import { DEFAULT_SCAN, sanitizeScan, type ScanRule } from '../../shared/scan';
 
-type Profile = { id: string; name: string; user_count: number; current_version: number | null; workStatusEnabled?: boolean };
+type Profile = { id: string; name: string; user_count: number; current_version: number | null; workStatusEnabled?: boolean; matchCheckEnabled?: boolean };
 
 export function WorkflowConfig() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -95,11 +95,11 @@ export function WorkflowConfig() {
     }
   }
 
-  /** "ใช้สถานะงาน" switch: the สถานะงาน column in history for this profile's sets. Values are kept when off. */
-  async function setWorkStatusEnabled(on: boolean) {
+  /** "ใช้การตรวจสอบ" / "ใช้สถานะงาน" switches: their columns in history for this profile's sets. Values are kept when off. */
+  async function setProfileSwitch(key: 'workStatusEnabled' | 'matchCheckEnabled', on: boolean) {
     try {
-      await api('PATCH', `/api/admin/workflows/${profileId}`, { workStatusEnabled: on });
-      setProfiles((ps) => ps.map((p) => (p.id === profileId ? { ...p, workStatusEnabled: on } : p)));
+      await api('PATCH', `/api/admin/workflows/${profileId}`, { [key]: on });
+      setProfiles((ps) => ps.map((p) => (p.id === profileId ? { ...p, [key]: on } : p)));
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     }
@@ -180,13 +180,24 @@ export function WorkflowConfig() {
         </div>
         <div className="work-status-switch">
           <label className="checkbox">
-            <input type="checkbox" checked={!!profile?.workStatusEnabled} disabled={switching} onChange={(e) => void setWorkStatusEnabled(e.target.checked)} />
+            <input type="checkbox" checked={!!profile?.workStatusEnabled} disabled={switching} onChange={(e) => void setProfileSwitch('workStatusEnabled', e.target.checked)} />
             <strong>ใช้สถานะงาน</strong>
           </label>
           <div className="small muted">
             หน้าประวัติชุดรูปจะมีคอลัมน์ “สถานะงาน” ให้เลือก: อยู่ระหว่าง PMD ตรวจสอบ · รอตีกลับ AAA · รอตีกลับให้ลูกค้า
             <br />
             ผู้ตรวจสอบขึ้นไปเปลี่ยนได้ · ปิดสวิตช์แล้วสถานะที่เลือกไว้ยังเก็บอยู่ แค่ไม่แสดง
+          </div>
+        </div>
+        <div className="work-status-switch">
+          <label className="checkbox">
+            <input type="checkbox" checked={!!profile?.matchCheckEnabled} disabled={switching} onChange={(e) => void setProfileSwitch('matchCheckEnabled', e.target.checked)} />
+            <strong>ใช้การตรวจสอบ</strong>
+          </label>
+          <div className="small muted">
+            หน้าประวัติชุดรูปจะมีคอลัมน์ “การตรวจสอบ” ให้เลือก: จับคู่ได้ · จับคู่ไม่ได้
+            <br />
+            ผู้ตรวจสอบขึ้นไปเปลี่ยนได้ · ปิดสวิตช์แล้วค่าที่เลือกไว้ยังเก็บอยู่ แค่ไม่แสดง
           </div>
         </div>
       </section>
