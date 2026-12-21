@@ -4,18 +4,22 @@ import { api } from '../shared/api';
 import { formatBangkok } from '../../shared/time';
 import type { Role } from '../../shared/types';
 import { useMe } from './context';
-import { ExportSettings } from './ExportSettings';
+import { ROLE_LABELS as ROLE_LABEL } from '../../shared/permissions';
+import { Roles } from './Roles';
 
-const ROLE_LABEL: Record<Role, string> = { super_admin: 'ผู้ดูแลสูงสุด', admin: 'ผู้ดูแล', reviewer: 'ผู้ตรวจสอบ', operator: 'พนักงานภาคสนาม' };
+/** What each role may do until the Super Admin changes it on the roles tab. */
 const ROLE_HELP: Record<Role, string> = {
   super_admin: 'ทำได้ทุกอย่าง รวมถึงเชื่อม Drive, จัดการพื้นที่, กู้คืนชุดที่ลบ และจัดการผู้ดูแล',
   admin: 'ดูประวัติ, ซ่อน/ลบชุด, แก้ทะเบียน, ตั้งค่าขั้นตอนและภาษา, จัดการผู้ตรวจสอบและพนักงาน',
-  reviewer: 'ดูประวัติ รายละเอียด และส่งออกตามสิทธิ์ที่ผู้ดูแลสูงสุดตั้งไว้ (ค่าเริ่มต้น CSV) และถ่ายรูปในแอปภาคสนามได้ แก้/ซ่อน/ลบไม่ได้',
+  reviewer: 'ดูประวัติ รายละเอียด และส่งออกตามสิทธิ์ที่ผู้ดูแลสูงสุดตั้งไว้ (ค่าเริ่มต้น CSV) ซ่อนชุดที่ตรวจแล้ว เปลี่ยนสถานะงาน และถ่ายรูปในแอปภาคสนามได้ แก้/ลบไม่ได้',
   operator: 'ใช้ได้เฉพาะแอปภาคสนาม เข้าแดชบอร์ดไม่ได้',
 };
 
 export function Members() {
   const me = useMe();
+  const [tab, setTab] = useState<'members' | 'roles'>('members');
+  /** The roles tab stays mounted once opened, so unsaved changes survive a look at the member list. */
+  const [rolesOpened, setRolesOpened] = useState(false);
   const [users, setUsers] = useState<any[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [form, setForm] = useState({ username: '', displayName: '', role: 'operator' as Role, workflowId: 'default', password: '' });
@@ -66,6 +70,17 @@ export function Members() {
           }}
         />
       </div>
+      {me.can('roles.manage') && (
+        <div className="page-tabs">
+          <button type="button" aria-pressed={tab === 'members'} onClick={() => setTab('members')}>
+            สมาชิก
+          </button>
+          <button type="button" aria-pressed={tab === 'roles'} onClick={() => (setTab('roles'), setRolesOpened(true))}>
+            บทบาทและสิทธิ์
+          </button>
+        </div>
+      )}
+      <div className="page" hidden={tab !== 'members'}>
       {msg && (
         <p className={`banner ${msg.ok ? 'banner-ok' : 'banner-bad'}`} role="status">
           {msg.text}
@@ -148,7 +163,7 @@ export function Members() {
             <span>&nbsp;</span>
             <button className="btn btn-primary">สร้างสมาชิก</button>
           </div>
-          <p className="small muted span-all">{ROLE_HELP[form.role]}</p>
+          <p className="small muted span-all">{form.role !== 'super_admin' && 'ค่าเริ่มต้น: '}{ROLE_HELP[form.role]}</p>
         </form>
       </section>
 
@@ -319,7 +334,12 @@ export function Members() {
           </table>
         </div>
       </section>
-      {me.can('export.manage') && <ExportSettings />}
+      </div>
+      {rolesOpened && (
+        <div className="page" hidden={tab !== 'roles'}>
+          <Roles />
+        </div>
+      )}
     </div>
   );
 }

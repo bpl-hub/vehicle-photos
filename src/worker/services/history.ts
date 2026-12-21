@@ -87,13 +87,14 @@ export function buildWhere(user: AuthUser, q: HistoryQuery): { sql: string; bind
   const vis = q.visibility ?? 'normal';
   if (vis === 'normal') where.push('r.removed_at IS NULL AND r.hidden_at IS NULL');
   else if (vis === 'hidden') {
-    if (!can(user.role, 'sets.viewHidden')) throw forbidden();
+    if (!can(user, 'sets.viewHidden')) throw forbidden();
     where.push('r.removed_at IS NULL AND r.hidden_at IS NOT NULL');
   } else if (vis === 'removed') {
-    if (!can(user.role, 'sets.viewRemoved')) throw forbidden();
+    if (!can(user, 'sets.viewRemoved')) throw forbidden();
     where.push('r.removed_at IS NOT NULL');
   } else {
-    if (!can(user.role, 'sets.viewRemoved')) throw forbidden();
+    // 'all' lists hidden sets too.
+    if (!can(user, 'sets.viewRemoved') || !can(user, 'sets.viewHidden')) throw forbidden();
   }
   const wfIds = [...new Set([...(q.workflowIds ?? []), ...(q.workflowId ? [q.workflowId] : [])])];
   if (wfIds.length === 1) {

@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test';
 import { app } from '../../src/worker/index';
 import type { Env, AuthUser } from '../../src/worker/env';
 import { DemoDrive } from '../../src/worker/drive/demo';
+import { effectivePermissions, manageableRolesFor } from '../../src/shared/permissions';
 import { createPasswordHash } from '../../src/worker/auth/session';
 
 export const testEnv = env as unknown as Env;
@@ -62,7 +63,7 @@ export async function createUser(role: AuthUser['role'], password = 'password-12
   )
     .bind(id, username, `Test ${role} ${n}`, role, await createPasswordHash(testEnv, password), now, now)
     .run();
-  const user: AuthUser = { id, username, displayName: `Test ${role} ${n}`, role, language: null, hasPin: false, mustChangePassword: false };
+  const user: AuthUser = { id, username, displayName: `Test ${role} ${n}`, role, permissions: effectivePermissions(role, {}), manageableRoles: manageableRolesFor(role, {}), language: null, hasPin: false, mustChangePassword: false };
   return { user, username, password };
 }
 

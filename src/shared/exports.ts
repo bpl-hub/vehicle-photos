@@ -6,10 +6,10 @@ export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export const EXPORT_FORMAT_LABELS: Record<ExportFormat, string> = { excel: 'Excel + รูปย่อ', pdf: 'PDF + รูปย่อ', csv: 'CSV (ลิงก์ Drive)' };
 
 /** Roles whose export rights the Super Admin can change. The Super Admin's own rights are locked on. */
-export type ExportRole = 'admin' | 'reviewer';
-export const EXPORT_ROLES: ExportRole[] = ['admin', 'reviewer'];
-export type QuotaRole = 'super_admin' | 'admin' | 'reviewer';
-export const QUOTA_ROLES: QuotaRole[] = ['super_admin', 'admin', 'reviewer'];
+export type ExportRole = 'admin' | 'reviewer' | 'operator';
+export const EXPORT_ROLES: ExportRole[] = ['admin', 'reviewer', 'operator'];
+export type QuotaRole = Role;
+export const QUOTA_ROLES: QuotaRole[] = ['super_admin', 'admin', 'reviewer', 'operator'];
 
 /** Export rights and limits, edited by the Super Admin (stored in settings key 'export'). */
 export interface ExportConfig {
@@ -27,8 +27,10 @@ export const DEFAULT_EXPORT_CONFIG: ExportConfig = {
   formats: {
     admin: { excel: true, pdf: true, csv: true },
     reviewer: { excel: false, pdf: false, csv: true },
+    // Only used once the Super Admin gives operators the sets.export permission.
+    operator: { excel: false, pdf: false, csv: true },
   },
-  perDay: { super_admin: 5, admin: 5, reviewer: 5 },
+  perDay: { super_admin: 5, admin: 5, reviewer: 5, operator: 5 },
   maxSets: { excel: 100, pdf: 50, csv: 100 },
   systemThumbsPerDay: 5000,
 };
@@ -49,12 +51,11 @@ export interface ExportStatus {
 
 export function allowedFormats(cfg: ExportConfig, role: Role): ExportFormat[] {
   if (role === 'super_admin') return [...EXPORT_FORMATS];
-  if (role === 'admin' || role === 'reviewer') return EXPORT_FORMATS.filter((f) => cfg.formats[role][f]);
-  return [];
+  return EXPORT_FORMATS.filter((f) => cfg.formats[role][f]);
 }
 
 export function rolePerDay(cfg: ExportConfig, role: Role): number {
-  return role === 'super_admin' || role === 'admin' || role === 'reviewer' ? cfg.perDay[role] : 0;
+  return cfg.perDay[role];
 }
 
 /** A member's daily export allowance: their own value when set (0 = off), else their role's. */

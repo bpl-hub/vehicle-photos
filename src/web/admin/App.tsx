@@ -13,9 +13,10 @@ import { OcrPage } from './OcrPage';
 import { applyNewVersion, checkForNewVersion, onNewVersion } from '../shared/appversion';
 import { Seal } from '../shared/Wuhou';
 import { HongyaScene, usePauseWhenAway } from './Hongya';
+import { ROLE_LABELS } from '../../shared/permissions';
 import type { TodaySummary } from '../../shared/types';
 
-const ROLE_TH: Record<string, string> = { super_admin: 'ผู้ดูแลสูงสุด', admin: 'ผู้ดูแล', reviewer: 'ผู้ตรวจสอบ', operator: 'พนักงานภาคสนาม' };
+const ROLE_TH: Record<string, string> = ROLE_LABELS;
 
 const NAV = [
   { path: 'history', label: 'ประวัติชุดรูป', perm: 'sets.view', icon: 'M4 6h16M4 12h16M4 18h10' },

@@ -22,6 +22,7 @@ export async function getExportConfig(env: Env): Promise<ExportConfig> {
     formats: {
       admin: { ...d.formats.admin, ...stored.formats?.admin },
       reviewer: { ...d.formats.reviewer, ...stored.formats?.reviewer },
+      operator: { ...d.formats.operator, ...stored.formats?.operator },
     },
     perDay: { ...d.perDay, ...stored.perDay },
     maxSets: { ...d.maxSets, ...stored.maxSets },
@@ -38,8 +39,9 @@ function intIn(v: unknown, [lo, hi]: readonly [number, number], what: string): n
 export function validateExportConfig(input: any): ExportConfig {
   if (!input || typeof input !== 'object') throw badRequest('ข้อมูลไม่ถูกต้อง');
   const out: ExportConfig = structuredClone(DEFAULT_EXPORT_CONFIG);
-  for (const r of EXPORT_ROLES) for (const f of EXPORT_FORMATS) out.formats[r][f] = Boolean(input.formats?.[r]?.[f]);
-  for (const r of QUOTA_ROLES) out.perDay[r] = intIn(input.perDay?.[r], EXPORT_LIMITS.perDay, 'ครั้งต่อวัน');
+  // A role missing from the request (a page from before operators were listed) keeps its default.
+  for (const r of EXPORT_ROLES) if (input.formats?.[r]) for (const f of EXPORT_FORMATS) out.formats[r][f] = Boolean(input.formats?.[r]?.[f]);
+  for (const r of QUOTA_ROLES) out.perDay[r] = intIn(input.perDay?.[r] ?? (r === 'operator' ? out.perDay[r] : undefined), EXPORT_LIMITS.perDay, 'ครั้งต่อวัน');
   for (const f of EXPORT_FORMATS) out.maxSets[f] = intIn(input.maxSets?.[f], EXPORT_LIMITS.maxSets, 'จำนวนชุดต่อครั้ง');
   out.systemThumbsPerDay = intIn(input.systemThumbsPerDay, EXPORT_LIMITS.systemThumbsPerDay, 'รูปย่อทั้งระบบต่อวัน');
   return out;
