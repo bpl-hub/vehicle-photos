@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>วังจิ๋ว ออฟฟิศ</title>
-<meta name="claude:search" content="ม็อกอัป 3D ของพระราชวังต้องห้ามแบบจิ๋วลอยบนเมฆ หมุนดูได้รอบ กับเทพจีนน่ารัก 10 องค์ขี่สัตว์เทพประจำองค์ แตะอาคารเพื่อเปิดหลังคาดูห้องและเฟอร์นิเจอร์ข้างใน แล้วพาเทพขี่สัตว์ไปเข้าห้องได้ เป็นแบบร่างไอเดีย animation office">
+<meta name="claude:search" content="ม็อกอัป 3D ของพระราชวังต้องห้ามแบบจิ๋วลอยบนเมฆ หมุนดูได้รอบ กับเทพจีนน่ารัก 10 องค์ขี่สัตว์เทพประจำองค์ แตะอาคารเพื่อเปิดหลังคาดูห้องและเฟอร์นิเจอร์ข้างใน แล้วพาเทพขี่สัตว์ไปเข้าห้องได้ แต่ละห้องแสดงงานในออฟฟิศ 12 เรื่อง เช่น ชุดรูปวันนี้ คิว OCR แจ้งเตือน ด้วยตัวเลขตัวอย่าง เป็นแบบร่างไอเดีย animation office">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mitr:wght@300;400;500&family=Ma+Shan+Zheng&display=swap">
 <style>
 :root{
@@ -30,7 +30,7 @@ button:focus-visible{outline:3px solid var(--jade);outline-offset:2px}
 .dock{position:fixed;left:0;right:0;bottom:0;z-index:2;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 0 calc(env(safe-area-inset-bottom) + 10px);pointer-events:none}
 .dock>*{pointer-events:auto}
 .tabs{display:flex;background:var(--paper);border-radius:999px;padding:3px}
-.tabs button{padding:8px 18px;min-height:36px;border-radius:999px}
+.tabs button{padding:8px 15px;min-height:36px;border-radius:999px}
 .tabs button[aria-pressed="true"]{background:var(--red);color:#fff3d8}
 .strip{display:flex;gap:8px;overflow-x:auto;max-width:100%;padding:0 12px;scrollbar-width:none}
 .strip::-webkit-scrollbar{display:none}
@@ -48,6 +48,18 @@ button:focus-visible{outline:3px solid var(--jade);outline-offset:2px}
 #c-a .go{background:var(--red);color:#fff3d8;box-shadow:none}
 #tags{position:fixed;inset:0;pointer-events:none;z-index:1;overflow:hidden}
 .tag{position:absolute;left:0;top:0;transform:translate(-50%,-100%);font-size:11px;background:rgba(255,248,234,.94);border-radius:999px;padding:2px 9px;white-space:nowrap}
+.card #c-w{font-weight:500;font-size:14px}
+.chip,.mark{position:absolute;left:0;top:0;transform:translate(-50%,-100%);white-space:nowrap;background:var(--paper);border-radius:9px;padding:3px 7px;font-size:11px;line-height:1.25}
+#chips{position:fixed;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+.chip{pointer-events:auto;display:flex;gap:5px;align-items:baseline}
+.chip b{font-weight:500;font-size:13px;color:var(--jade)}
+.mark{font-weight:500;font-size:13px;background:var(--ink);color:#ffe9bd}
+.strip .wk{flex:0 0 96px;padding:8px 6px 7px;gap:1px}
+.wk span{font-size:12px}.wk b{font-size:19px;font-weight:500;line-height:1.3;color:var(--jade);white-space:nowrap}.wk i{font-style:normal;font-size:11px;font-weight:300}
+.wk[data-n] b{font-size:14px}
+[data-l="1"] b{color:#a35c00}[data-l="2"] b{color:var(--red)}
+.chip[data-l="2"]{background:var(--red);color:#fff3d8}.chip[data-l="2"] b{color:#ffe08a}
+.brand small{font-size:11px;background:var(--gold);padding:3px 8px;border-radius:8px}
 #toast{background:var(--ink);color:#fff3d8;border-radius:999px;padding:7px 16px;font-size:13px}
 #load,#err{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:24px;background:#f7e6d2;z-index:5;font-size:16px}
 #err{display:none}
@@ -57,21 +69,24 @@ button:focus-visible{outline:3px solid var(--jade);outline-offset:2px}
 <body>
 <canvas id="gl" aria-label="ฉากสามมิติของพระราชวังกับเทพจีนและสัตว์เทพ ลากเพื่อหมุน"></canvas>
 <div id="tags"></div>
-<div class="brand"><b aria-hidden="true">宫</b><h1>วังจิ๋ว ออฟฟิศ</h1></div>
+<div id="chips"></div>
+<div class="brand"><b aria-hidden="true">宫</b><h1>วังจิ๋ว ออฟฟิศ</h1><small>ตัวเลขตัวอย่าง</small></div>
 <div class="rail">
   <button id="home" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10c4 0 7-2 9-6 2 4 5 6 9 6M6 10v9h12v-9M10 19v-5h4v5"/></svg>ทั้งวัง</button>
   <button id="stage" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3"/><circle cx="5" cy="11" r="2"/><circle cx="19" cy="11" r="2"/><path d="M7 20c0-4 2-7 5-7s5 3 5 7M2 19c0-3 1-4 3-4M22 19c0-3-1-4-3-4"/></svg>โชว์ตัว</button>
   <button id="night" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z"/></svg>กลางคืน</button>
   <button id="spin" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5"/></svg>หมุนเอง</button>
+  <button id="sim"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 9-12h-6z"/></svg>จำลอง</button>
 </div>
 <div class="dock">
   <div id="toast" role="status" hidden></div>
   <section class="card" id="card" hidden>
     <header><h2 id="c-n"></h2><span id="c-h"></span><button id="c-x">ปิด</button></header>
-    <p id="c-d"></p><p id="c-s"></p><div id="c-a"></div>
+    <p id="c-w"></p><p id="c-d"></p><p id="c-s"></p><div id="c-a"></div>
   </section>
-  <div class="tabs"><button id="tab-gods" aria-pressed="true">เทพ 10 องค์</button><button id="tab-rooms" aria-pressed="false">ห้องในวัง</button></div>
-  <div class="strip" id="gods"></div>
+  <div class="tabs"><button id="tab-work" aria-pressed="true">งานวันนี้</button><button id="tab-gods" aria-pressed="false">เทพ 10 องค์</button><button id="tab-rooms" aria-pressed="false">ห้องในวัง</button></div>
+  <div class="strip" id="work"></div>
+  <div class="strip" id="gods" hidden></div>
   <div class="strip" id="rooms" hidden></div>
 </div>
 <div id="load">กำลังสร้างวัง…</div>
@@ -81,6 +96,7 @@ button:focus-visible{outline:3px solid var(--jade);outline-offset:2px}
 <script src="js/rooms.js"></script>
 <script src="js/world.js"></script>
 <script src="js/cast.js"></script>
+<script src="js/work.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

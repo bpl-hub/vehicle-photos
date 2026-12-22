@@ -54,7 +54,8 @@ function send(p,s,R,run){
   let len=0;for(let i=1;i<pts.length;i++)len+=pts[i].v.distanceTo(pts[i-1].v);
   p.spd=run?Math.max(7,Math.min(17,len/9)):SPD;p.path=pts;p.k=0;p.run=run;
 }
-function auto(p){
+function auto(p,leave){
+  const du=leave?null:O.work.duty(p.i);if(du==='stay'){p.wait=12+Math.random()*10;return;}if(du)return send(p,du[1],du[0],false);
   const r=Math.random(),home=byId[CAST[p.i].home];let R=null,s;
   if(r<.42){const f=free(O.YARD);s=f[Math.floor(Math.random()*f.length)];}
   if(!s){R=r<.8&&p.room!==home?home:halls.filter(h=>h.spots.length)[Math.floor(Math.random()*10)];const f=free(R.spots);if(!f.length)return p.wait=4;s=f[Math.floor(Math.random()*Math.min(f.length,3))];}
@@ -122,27 +123,31 @@ const roomCam=R=>{const w=R.o.w;return{t:loc(R,0,nar()?1.2:1.6,nar()?-.4:-.6),az
 function fly(v){let az=v.az;while(az-orbit.az>PI)az-=PI*2;while(orbit.az-az>PI)az+=PI*2;goal={t:v.t.clone(),az,el:v.el,d:v.d};}
 const press=(id,on)=>$(id).setAttribute('aria-pressed',on);
 function setSpin(on){spin=on;press('spin',on);}
-function tab(k){press('tab-gods',k==='gods');press('tab-rooms',k==='rooms');$('gods').hidden=k!=='gods';$('rooms').hidden=k!=='rooms';}
-function mark(){[...$('gods').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===sel));[...$('rooms').children].forEach((b,i)=>b.setAttribute('aria-pressed',focus===ROOMS[i].hall));}
+function tab(k){['work','gods','rooms'].forEach(n=>{press('tab-'+n,k===n);$(n).hidden=k!==n;});}
+function mark(){[...$('gods').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===sel));[...$('rooms').children].forEach((b,i)=>b.setAttribute('aria-pressed',focus===ROOMS[i].hall));O.work.mark(at?at.k:focus?focus.info.id:'');}
 function setMode(m){mode=m;press('stage',m==='stage');press('home',m==='palace'&&view==='all');}
-function card(o){const c=$('card');c.hidden=!o;if(!o)return;$('c-n').textContent=o.n;$('c-h').textContent=o.h;$('c-d').textContent=o.d;$('c-s').textContent=o.s||'';const a=$('c-a');a.textContent='';(o.a||[]).forEach(x=>{const b=document.createElement('button');b.textContent=x[0];if(x[2])b.className='go';b.onclick=x[1];a.appendChild(b);});}
-function godCard(){const c=CAST[sel],p=gods[sel];card({n:c.n,h:c.h,d:'ขี่'+c.m+' · '+c.bio,s:mode==='stage'?'':status(p),a:mode==='stage'?[['ไปหาในวัง',()=>{setMode('palace');selectGod(sel);},1]]:[['พาไป'+ROOMS.find(r=>r.id===c.home).n,()=>goRoom(sel,ROOMS.findIndex(r=>r.id===c.home)),1],['เลือกห้องอื่น',()=>{pickFor=sel;tab('rooms');toast('แตะห้องที่จะให้ '+c.s+' ไป');}]]});}
+function card(o){const c=$('card');c.hidden=!o;if(!o)return;$('c-n').textContent=o.n;$('c-h').textContent=o.h;$('c-w').textContent=o.w||'';$('c-d').textContent=o.d;$('c-s').textContent=o.s||'';const a=$('c-a');a.textContent='';(o.a||[]).forEach(x=>{const b=document.createElement('button');b.textContent=x[0];if(x[2])b.className='go';b.onclick=x[1];a.appendChild(b);});}
+function godCard(){const c=CAST[sel],p=gods[sel];card({n:c.n,h:c.h,w:'ดูแลงาน: '+O.work.item(c.home).n,d:'ขี่'+c.m+' · '+c.bio,s:mode==='stage'?'':status(p),a:mode==='stage'?[['ไปหาในวัง',()=>{setMode('palace');selectGod(sel);},1]]:[['พาไป'+ROOMS.find(r=>r.id===c.home).n,()=>goRoom(sel,ROOMS.findIndex(r=>r.id===c.home)),1],['เลือกห้องอื่น',()=>{pickFor=sel;tab('rooms');toast('แตะห้องที่จะให้ '+c.s+' ไป');}]]});}
 function status(p){if(p.path)return p.dest&&p.path[p.path.length-1].hall?(p.ride?'กำลังขี่'+CAST[p.i].m+'ไป':'กำลังเดินเข้า')+p.path[p.path.length-1].hall.info.n:'กำลังเดินทางในวัง';return p.at?(p.room?p.room.info.n+' · ':'ลานวัง · ')+p.at.say:'';}
 let pickFor=-1,toastT=0;function toast(s){$('toast').textContent=s;$('toast').hidden=false;toastT=3.2;}
-function selectGod(i){sel=i;view='god';focus=null;pickFor=-1;setSpin(false);tab('gods');mark();
+function selectGod(i){at=null;sel=i;view='god';focus=null;pickFor=-1;setSpin(false);tab('gods');mark();
   $('gods').children[i].scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});
   if(mode==='stage'){const q=show[i].grp.position;fly({t:V(q.x,q.y+2.3,q.z),az:0,el:.3,d:nar()?21:17});}
   else{follow=i;const p=gods[i];if(p.room&&!p.path){focus=p.room;fly(roomCam(p.room));follow=-1;}else fly({t:p.root.position.clone().add(V(0,2.6,0)),az:orbit.az,el:.5,d:nar()?40:32});}
   press('home',false);godCard();}
-function roomCard(){const r=focus.info,who=gods.filter(p=>p.at&&p.room===focus);card({n:r.n,h:r.h,d:r.d,s:who.length?'อยู่ข้างใน: '+who.map(p=>CAST[p.i].s+' ('+p.at.say+')').join(', '):'ตอนนี้ยังไม่มีใครอยู่',a:[['เรียกเจ้าของห้อง',()=>{const i=CAST.findIndex(c=>c.home===r.id);if(gods[i].room===focus)return toast(CAST[i].s+' อยู่ในห้องนี้แล้ว');goRoom(i,ROOMS.indexOf(r));},1],['เรียกทุกคนมา',()=>{const f=free(focus.spots),l=gods.filter(p=>p.room!==focus).slice(0,f.length);l.forEach((p,k)=>{p.hold=true;send(p,f[k],focus,true);});toast('กำลังมา '+l.length+' องค์');}]]});}
-function openRoom(i){if(mode==='stage')setMode('palace');if(pickFor>=0){const g=pickFor;pickFor=-1;return goRoom(g,i);}
-  view='room';focus=ROOMS[i].hall;follow=-1;sel=-1;setSpin(false);tab('rooms');mark();$('rooms').children[i].scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});fly(roomCam(focus));press('home',false);roomCard();}
+function roomCard(){const r=focus.info,who=gods.filter(p=>p.at&&p.room===focus);const w=O.work.item(r.id);card({n:w.n,h:r.h,w:w.t(),d:r.n+' · '+w.see,s:who.length?'อยู่ข้างใน: '+who.map(p=>CAST[p.i].s+' ('+p.at.say+')').join(', '):'ตอนนี้ยังไม่มีใครอยู่',a:[['เรียกเจ้าของห้อง',()=>{const i=CAST.findIndex(c=>c.home===r.id);if(gods[i].room===focus)return toast(CAST[i].s+' อยู่ในห้องนี้แล้ว');goRoom(i,ROOMS.indexOf(r));},1],['เรียกทุกคนมา',()=>{const f=free(focus.spots),l=gods.filter(p=>p.room!==focus).slice(0,f.length);l.forEach((p,k)=>{p.hold=true;send(p,f[k],focus,true);});toast('กำลังมา '+l.length+' องค์');}]]});}
+/* จุดกลางแจ้ง: ประตูวังกับลานวัง */
+let at=null;
+function openSpot(w,p,az,el,d){if(mode==='stage')setMode('palace');view='spot';at=w;focus=null;follow=-1;sel=-1;setSpin(false);tab('work');mark();fly({t:p,az,el,d:nar()?d*1.35:d});press('home',false);card({n:w.n,h:w.k==='gate'?'午门':'广场',w:w.t(),d:w.see,a:[]});}
+function simCard(){if(mode==='stage')home();sel=-1;follow=-1;view='sim';card({n:'จำลองเหตุการณ์',h:'试',d:'กดแล้วดูว่าวังเปลี่ยนอย่างไร เป็นตัวเลขตัวอย่างทั้งหมด',a:O.work.EV.map(e=>[e[0],e[1]])});}
+function openRoom(i,keep){if(mode==='stage')setMode('palace');if(pickFor>=0){const g=pickFor;pickFor=-1;return goRoom(g,i);}
+  view='room';at=null;focus=ROOMS[i].hall;follow=-1;sel=-1;setSpin(false);tab(keep?'work':'rooms');mark();if(keep)$('work').querySelector('[aria-pressed=true]').scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});$('rooms').children[i].scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});fly(roomCam(focus));press('home',false);roomCard();}
 function goRoom(g,i){const R=ROOMS[i].hall,p=gods[g];if(p.room===R&&!p.path){return openRoom(i);}const f=free(R.spots);if(!f.length)return toast('ห้องนี้เต็มแล้ว');
   sel=g;view='god';focus=null;p.hold=true;send(p,f[0],R,true);follow=g;setSpin(false);tab('gods');mark();fly({t:p.root.position.clone().add(V(0,2.4,0)),az:orbit.az,el:.56,d:nar()?46:36});press('home',false);godCard();}
 function arrived(p){if(!p.room)return godCard();focus=p.room;follow=-1;fly(roomCam(p.room));mark();godCard();}
-function home(){setMode('palace');view='all';sel=-1;focus=null;follow=-1;pickFor=-1;card(null);mark();fly(ALL());press('home',true);}
+function home(){at=null;setMode('palace');view='all';sel=-1;focus=null;follow=-1;pickFor=-1;card(null);mark();fly(ALL());press('home',true);}
 $('c-x').onclick=()=>{if(mode==='stage'){sel=-1;card(null);mark();fly(STAGE());}else home();};
-$('tab-gods').onclick=()=>tab('gods');$('tab-rooms').onclick=()=>tab('rooms');$('home').onclick=()=>{const was=mode;home();if(was==='stage'){Object.assign(orbit,ALL());orbit.t=ALL().t;goal=null;}};
+$('tab-work').onclick=()=>tab('work');$('sim').onclick=()=>view==='sim'?home():simCard();$('tab-gods').onclick=()=>tab('gods');$('tab-rooms').onclick=()=>tab('rooms');$('home').onclick=()=>{const was=mode;home();if(was==='stage'){Object.assign(orbit,ALL());orbit.t=ALL().t;goal=null;}};
 $('stage').onclick=()=>{if(mode==='stage')return home();setMode('stage');view='all';sel=-1;focus=null;follow=-1;card(null);mark();setSpin(false);tab('gods');const s=STAGE();Object.assign(orbit,s);goal=null;press('home',false);};
 $('spin').onclick=()=>setSpin(!spin);
 let night=0,nightT=0;$('night').onclick=()=>{nightT=nightT?0:1;press('night',!!nightT);};
@@ -168,15 +173,17 @@ cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.a
 cv.addEventListener('wheel',e=>{e.preventDefault();if(follow<0)goal=null;else if(goal)goal.d*=Math.exp(e.deltaY*.001);orbit.d*=Math.exp(e.deltaY*.001);clamp();},{passive:false});
 
 /* ================= เปิดหลังคา ลดผนังที่บังสายตา ================= */
-const tv=V(0,0,0),cvw=V(0,0,0);
+const tv=V(0,0,0),cvw=V(0,0,0),foot=V(0,0,0);
 function fade(R,k){if(!R.fm){R.fm=[];R.roof.traverse(o=>{if(!o.isMesh)return;const m0=o.material,cl=m=>{const c=m.clone();c.onBeforeCompile=m.onBeforeCompile;c.transparent=true;return c;};R.fm.push([o,m0,Array.isArray(m0)?m0.map(cl):cl(m0)]);});}
   const on=k>.01;R.roof.visible=k<.97;R.roof.position.y=.5+R.h+k*k*9;if(on!==R.fo){R.fo=on;R.fm.forEach(a=>a[0].material=on?a[2]:a[1]);}if(on)R.fm.forEach(a=>[].concat(a[2]).forEach(m=>m.opacity=1-k));}
 function openings(dt){
   const fr=follow>=0?gods[follow].room:null,near=orbit.d<150;
+  /* ขอบหน้าของห้องที่ดูอยู่ ต้องไม่ถูกอาคารหน้าบัง */
+  if(focus)foot.set(0,.6,focus.o.d/2).applyMatrix4(focus.g.matrixWorld);
   halls.forEach(R=>{
     let want=near&&(R===focus||R===fr)?1:0,oc=0;
     if(near&&!want){/* อาคารที่คั่นระหว่างกล้องกับเป้าหมาย เปิดหลังคาให้ด้วย */
-      for(let i=1;i<=14&&!oc;i++){tv.copy(orbit.t).lerp(camera.position,i/15);tv.applyMatrix4(R.inv);if(Math.abs(tv.x)<R.o.w/2+1.5&&Math.abs(tv.z)<R.o.d/2+1.5&&tv.y>-1&&tv.y<R.topY)oc=1;}
+      for(let i=1;i<=28&&!oc;i++){if(i>14&&!focus)break;if(i>14)tv.copy(foot);else tv.copy(orbit.t);tv.lerp(camera.position,((i-1)%14+1)/15);tv.applyMatrix4(R.inv);if(Math.abs(tv.x)<R.o.w/2+1.5&&Math.abs(tv.z)<R.o.d/2+1.5&&tv.y>-1&&tv.y<R.topY)oc=1;}
       if(oc)want=1;}
     const k0=R.k;R.k+=(want-R.k)*Math.min(1,dt*4.2);if(Math.abs(want-R.k)<.004)R.k=want;if(R.k!==k0||R.fo===undefined)fade(R,R.k);
     cvw.copy(camera.position).applyMatrix4(R.inv);const n=[[0,1,R.o.d],[1,0,R.o.w],[0,-1,R.o.d],[-1,0,R.o.w]];
@@ -192,7 +199,7 @@ function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=a
 addEventListener('resize',()=>{resize();if(view==='all')goal=null,Object.assign(orbit,mode==='stage'?STAGE():Object.assign(ALL(),{az:orbit.az}));});
 const clock=new THREE.Clock();let t=0,fc=0,slow=0,ct=0;
 function frame(){
-  const raw=clock.getDelta(),dt=Math.min(raw,.05);t+=dt;fc++;O.uT.value=reduce?0:t;const at=reduce?1:t;
+  const raw=clock.getDelta(),dt=Math.min(raw,.05);t+=dt;fc++;O.uT.value=reduce?0:t;const now=reduce?1:t;
   /* เครื่องช้า: ลดความละเอียดเองทีละขั้น */
   slow=slow*.95+raw*.05;if(fc>90&&slow>.042&&DPR>1&&fc%60===0){DPR=Math.max(1,DPR-.35);renderer.setPixelRatio(DPR);resize();}
   if(follow>=0&&goal){const q=gods[follow];goal.t.copy(q.root.position);goal.t.y+=2.6;}
@@ -203,25 +210,26 @@ function frame(){
   const off=(mode==='stage'&&sel<0?.03:!$('card').hidden&&nar()?.15:.085)*innerHeight;camera.setViewOffset(innerWidth,innerHeight,0,off,innerWidth,innerHeight);
   if(Math.abs(nightT-night)>.001){night+=(nightT-night)*Math.min(1,dt*3);if(Math.abs(nightT-night)<.004)night=nightT;applyNight(night);}
   if(mode==='palace'){
-    gods.forEach(p=>stepGod(p,dt,at));openings(dt);sky.position.copy(camera.position);
-    halls.forEach(R=>{if(R.k>.3)R.anim.forEach(f=>f(at));});
-    smokes.forEach(s=>{const u=s.userData;if(u.r.k<.4){s.visible=false;return;}s.visible=true;const q=(at*.32+u.o)%1;s.position.set(u.b.x+Math.sin(at*1.3+u.o*9)*.14*q*2,u.b.y+q*(u.k?2.4:2),u.b.z);s.scale.setScalar((u.k?.5:.9)+q*1.5);s.material.opacity=(1-q)*Math.min(1,q*6)*.7;});
+    gods.forEach(p=>stepGod(p,dt,now));openings(dt);sky.position.copy(camera.position);
+    halls.forEach(R=>{if(R.k>.3)R.anim.forEach(f=>f(now));});
+    smokes.forEach(s=>{const u=s.userData;if(u.r.k<.4){s.visible=false;return;}s.visible=true;const q=(now*.32+u.o)%1;s.position.set(u.b.x+Math.sin(now*1.3+u.o*9)*.14*q*2,u.b.y+q*(u.k?2.4:2),u.b.z);s.scale.setScalar((u.k?.5:.9)+q*1.5);s.material.opacity=(1-q)*Math.min(1,q*6)*.7;});
     if(!reduce){for(let i=0;i<petN;i++){pet[i*3]+=Math.sin(t*.8+i)*dt*.9+dt*.5;pet[i*3+1]-=dt*(.9+(i%5)*.15);if(pet[i*3+1]<0){pet[i*3+1]=22;pet[i*3]=(Math.random()-.5)*120;}}petG.attributes.position.needsUpdate=true;clouds.forEach((c,i)=>c.position.x=c.userData.x+Math.sin(t*.06+i)*7);M.water.bumpMap.offset.set(t*.012,t*.02);}
     const L=focus||(follow>=0?gods[follow].room:null);if(L){lamp.position.copy(loc(L,0,6.4,1));lamp.intensity+=((.35+night*1.9)-lamp.intensity)*.1;}else lamp.intensity*=.9;
     /* เงาคมขึ้นเมื่อซูมใกล้ */
     const S=Math.max(26,Math.min(205,orbit.d*(nar()?.55:.62))),sc=WL.sun.shadow.camera;if(Math.abs(sc.right-S)>S*.06){sc.left=-S;sc.right=S;sc.top=S;sc.bottom=-S;sc.near=10;sc.far=520;sc.updateProjectionMatrix();}
-    const g=S/60;WL.sun.target.position.set(Math.round(orbit.t.x/g)*g,0,Math.round(orbit.t.z/g)*g);WL.sun.position.copy(WL.sun.target.position).add(V(120,190,140));if(fc%2===0||fc<4)renderer.shadowMap.needsUpdate=true;
-  }else show.forEach((p,i)=>{p.grp.visible=sel<0||sel===i;if(p.grp.visible)pose(p,at);if(sel===i&&spin)p.grp.rotation.y+=dt*.5;});
-  ct+=dt;if(ct>.5&&!$('card').hidden&&mode==='palace'){ct=0;if(view==='room'&&focus){const who=gods.filter(p=>p.at&&p.room===focus);$('c-s').textContent=who.length?'อยู่ข้างใน: '+who.map(p=>CAST[p.i].s+' ('+p.at.say+')').join(', '):'ตอนนี้ยังไม่มีใครอยู่';}else if(sel>=0)$('c-s').textContent=status(gods[sel]);}
+    const g=S/60;WL.sun.target.position.set(Math.round(orbit.t.x/g)*g,0,Math.round(orbit.t.z/g)*g);WL.sun.position.copy(WL.sun.target.position).add(V(120,190,140));if(fc%(orbit.d>150?6:2)===0||fc<4)renderer.shadowMap.needsUpdate=true;
+  }else show.forEach((p,i)=>{p.grp.visible=sel<0||sel===i;if(p.grp.visible)pose(p,now);if(sel===i&&spin)p.grp.rotation.y+=dt*.5;});
+  ct+=dt;if(ct>.5&&!$('card').hidden&&mode==='palace'){ct=0;if(view==='spot'&&at)$('c-w').textContent=at.t();else if(view==='room'&&focus){$('c-w').textContent=O.work.item(focus.info.id).t();const who=gods.filter(p=>p.at&&p.room===focus);$('c-s').textContent=who.length?'อยู่ข้างใน: '+who.map(p=>CAST[p.i].s+' ('+p.at.say+')').join(', '):'ตอนนี้ยังไม่มีใครอยู่';}else if(sel>=0)$('c-s').textContent=status(gods[sel]);}
   if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').hidden=true;}
   (mode==='stage'?show:gods).forEach((p,i)=>{const st=mode==='stage',v=(st?p.grp:p.root).position.clone();v.y+=st?-.9:(p.seatK*2.5+4.5+(p.i===0?.5:0)-(p.at&&p.at.act==='sleep'?2.4:0));const near=st?sel<0:orbit.d<125&&(!p.room||p.room.k>.6)&&camera.position.distanceTo(v)<110;v.project(camera);const on=near&&v.z<1&&Math.abs(v.x)<1.02&&Math.abs(v.y)<1.02;const e=tags[i];e.style.display=on?'':'none';if(on){e.style.left=(v.x+1)/2*innerWidth+'px';e.style.top=(1-v.y)/2*innerHeight+'px';const tx=CAST[i].s+(!st&&p.at&&p.room&&focus===p.room?' · '+p.at.say:'');if(e.textContent!==tx)e.textContent=tx;}});
+  O.work.tick(dt,now,{mode,d:orbit.d,focus,camera});
   renderer.render(mode==='stage'?stage:world,camera);
   if(!stop)requestAnimationFrame(frame);
 }
 let stop=false;
-resize();applyNight(0);thumbs();resize();Object.assign(orbit,ALL());setSpin(spin);tab('gods');press('home',true);
+resize();applyNight(0);O.work.build({world,byId,gods,send,auto,yard:O.YARD,toast,glow:glowT,openRoom,openSpot,pick:()=>pickFor>=0,roomIndex:k=>ROOMS.findIndex(r=>r.id===k)});thumbs();resize();Object.assign(orbit,ALL());setSpin(spin);tab('work');press('home',true);
 if(document.fonts&&document.fonts.load)document.fonts.load('72px "Ma Shan Zheng"','太和中保文渊阁坤宁宫御膳房武备院如意馆药千秋亭午门神乾清殿').then(()=>O.plaques.forEach(f=>f())).catch(()=>{});
 $('load').remove();
-O.demo={skip(sec){for(let i=0;i<sec*20;i++){t+=.05;gods.forEach(p=>stepGod(p,.05,t));if(follow>=0&&goal){goal.t.copy(gods[follow].root.position);goal.t.y+=2.6;}if(goal){orbit.t.lerp(goal.t,.3);['az','el','d'].forEach(n=>orbit[n]+=(goal[n]-orbit[n])*.3);}if(i%4===0)openings(.2);}},send,orbit,renderer,gods,openRoom,selectGod,goRoom,home,halls,get mode(){return mode;}};
+O.demo={skip(sec){for(let i=0;i<sec*20;i++){t+=.05;gods.forEach(p=>stepGod(p,.05,t));if(follow>=0&&goal){goal.t.copy(gods[follow].root.position);goal.t.y+=2.6;}if(goal){orbit.t.lerp(goal.t,.3);['az','el','d'].forEach(n=>orbit[n]+=(goal[n]-orbit[n])*.3);}if(i%4===0)openings(.2);O.work.tick(.05,t,{mode,d:orbit.d,focus,camera});}},send,orbit,renderer,gods,openRoom,selectGod,goRoom,home,halls,get mode(){return mode;}};
 frame();
 })();
