@@ -288,6 +288,7 @@ O.animChar=function(p,t,a,mode){/* mode: ride | walk | at */
    case'mirror':sit();R.rotation.set(-2.2+s(t*3)*.18,0,.25);L.rotation.set(-1.2,0,.2);h.rotation.z=s(t*1.6)*.12;fs=fs==='open'?'happy':fs;break;
    case'play':sit();L.rotation.set(-1+s(t*5)*.12,0,.05-s(t*2.3)*.2);R.rotation.set(-1+s(t*5.7+1)*.14,0,.05+s(t*2.9)*.2);h.rotation.set(.12,s(t*1.4)*.14,s(t*1.4)*.08);if(s(t*.7)>.2)fs='blink';break;
    case'sleep':b.rotation.x=-PI/2;b.rotation.z=0;b.position.set(0,.05,1.1);both(-.5,.2);h.rotation.set(0,0,s(t*.8)*.05);b.scale.setScalar(1+s(t*1.6)*.008);fs='blink';break;
+   case'doze':sit();both(-.55,.12);h.rotation.set(.3+s(t*.9)*.07,0,.16);b.position.y=s(t*1.1)*.03;fs='blink';break;
    case'curl':b.position.y+=.45+s(t*1.5)*.12;sit();both(-1.05,.55);h.rotation.set(0,0,0);fs='blink';break;
    case'munch':sit();{const q=Math.max(0,s(t*1.3));both(-.9-q*.8,.3);if(q>.6)fs=s(t*12)>0?'talk':'open';}break;
    case'cook':L.rotation.set(-1,0,.1);R.rotation.set(-1.05+s(t*4)*.12,0,.05+cos(t*4)*.22);h.rotation.x=.16;b.rotation.y=s(t*4)*.05;break;

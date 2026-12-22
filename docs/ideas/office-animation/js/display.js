@@ -43,7 +43,7 @@ function stopTour(){clearTimeout(timer);timer=0;}
 $('tv-rest').onclick=()=>{stopTour();D.home();$('rest').hidden=false;};
 $('rest').onclick=()=>{$('rest').hidden=true;step=0;tour();};
 $('tv-exit').onclick=()=>{stopTour();document.body.classList.remove('tv','locked');$('gate').hidden=$('rest').hidden=true;D.home();};
-const hm=()=>new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
-const clock=()=>{$('tv-c').textContent=$('r-c').textContent=hm();$('tv-u').textContent='อัปเดต '+hm();};clock();setInterval(clock,10000);
+const hm=()=>$('n-t').textContent;/* เวลาเดียวกับที่ใช้วาดฟ้า */
+const clock=()=>{$('tv-c').textContent=$('r-c').textContent=hm();$('tv-u').textContent='อัปเดต '+hm();};clock();setInterval(clock,1000);
 O.display={L,lock,key,tour,get step(){return step;}};
 })();

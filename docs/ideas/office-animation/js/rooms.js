@@ -111,7 +111,7 @@ O.hall=function(scene,o){
   if(o.name){const mt=new THREE.MeshStandardMaterial({map:plaqueTex(o.name),roughness:.5}),pw=o.double?3.6:2.7,m=new THREE.Mesh(new THREE.BoxGeometry(pw,pw/2,.18),[M.gold,M.gold,M.gold,M.gold,mt,M.gold].map(a=>a===M.gold?new THREE.MeshStandardMaterial({color:col(0xe8b64a),metalness:.6,roughness:.35}):a));
     m.position.set(0,o.double?5.05:.62,o.double?(d-2.3)/2+1:d/2+.75);m.rotation.x=.16;rg.add(m);}
   /* โคมแดงหน้าประตู */
-  const L=new Part();[-1,1].forEach(k=>{const x=k*(bay/2+.05),z=d/2+1.25,Y=h-.7;lantern(L,x,Y,z,.52);O.lanternPos.push(g.localToWorld(V(x,Y,z)));});
+  g.updateMatrixWorld(true);const L=new Part();[-1,1].forEach(k=>{const x=k*(bay/2+.05),z=d/2+1.25,Y=h-.7;lantern(L,x,Y,z,.52);O.lanternPos.push(g.localToWorld(V(x,Y,z)));});
   const lg=new THREE.Group();R.walls[0].add(lg);L.build(lg);
   /* ข้างใน */
   R.int=new THREE.Group();R.int.position.y=.52;g.add(R.int);
