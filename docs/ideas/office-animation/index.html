@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>วังจิ๋ว ออฟฟิศ</title>
-<meta name="claude:search" content="ม็อกอัป 3D ของพระราชวังต้องห้ามแบบจิ๋วลอยบนเมฆ หมุนดูได้รอบ กับเทพจีนน่ารัก 10 องค์ขี่สัตว์เทพประจำองค์ แตะอาคารเพื่อเปิดหลังคาดูห้องและเฟอร์นิเจอร์ข้างใน แล้วพาเทพขี่สัตว์ไปเข้าห้องได้ แต่ละห้องแสดงงานในออฟฟิศ 12 เรื่อง เช่น ชุดรูปวันนี้ คิว OCR แจ้งเตือน ด้วยตัวเลขตัวอย่าง เป็นแบบร่างไอเดีย animation office">
+<meta name="claude:search" content="ม็อกอัป 3D ของพระราชวังต้องห้ามแบบจิ๋วลอยบนเมฆ หมุนดูได้รอบ กับเทพจีนน่ารัก 10 องค์ขี่สัตว์เทพประจำองค์ แตะอาคารเพื่อเปิดหลังคาดูห้องและเฟอร์นิเจอร์ข้างใน แล้วพาเทพขี่สัตว์ไปเข้าห้องได้ แต่ละห้องแสดงงานในออฟฟิศ 12 เรื่อง เช่น ชุดรูปวันนี้ คิว OCR แจ้งเตือน ด้วยตัวเลขตัวอย่าง และลองหน้าจออื่นแบบใส่รหัสดูอย่างเดียวได้ เป็นแบบร่างไอเดีย animation office">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mitr:wght@300;400;500&family=Ma+Shan+Zheng&display=swap">
 <style>
 :root{
@@ -63,6 +63,39 @@ button:focus-visible{outline:3px solid var(--jade);outline-offset:2px}
 #toast{background:var(--ink);color:#fff3d8;border-radius:999px;padding:7px 16px;font-size:13px}
 #load,#err{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:24px;background:#f7e6d2;z-index:5;font-size:16px}
 #err{display:none}
+dialog{margin:auto;border:0;border-radius:20px;padding:18px;width:min(460px,calc(100% - 24px));max-height:calc(100% - 24px);background:var(--paper);color:var(--ink);font-size:14px;font-weight:300;line-height:1.5}
+dialog::backdrop{background:rgba(40,14,10,.55)}
+dialog header{display:flex;justify-content:space-between;align-items:center}
+dialog h2{font-size:18px;font-weight:500}dialog b{font-weight:500}
+#d-close{padding:10px;margin:-6px -8px -6px 0}
+#d-list{list-style:none;margin:12px 0;border-top:1px solid var(--line)}
+#d-list li{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
+#d-list div{flex:1;min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}#d-list span{font-size:12px}
+.sw,.d-del{min-height:40px;padding:0 12px;border-radius:999px;box-shadow:inset 0 0 0 1.5px var(--line);font-size:13px;white-space:nowrap}
+.sw[aria-checked=true]{background:var(--jade);color:#fff;box-shadow:none}.d-del{color:var(--red)}
+#d-new{background:#ffe7b0;border-radius:14px;padding:11px;margin-bottom:12px;text-align:center;display:flex;flex-direction:column}
+#d-code{font-size:27px;font-weight:500;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+#d-form div{display:flex;gap:8px;margin-top:4px}#d-form input{flex:1;min-width:0;font:400 16px var(--body);color:var(--ink);padding:0 12px;height:44px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
+#d-form input:focus-visible{outline:3px solid var(--jade)}#d-form .go{background:var(--red);color:#fff3d8;border-radius:12px;padding:0 16px}#d-form .go:disabled{opacity:.45}
+#d-hint{font-size:12px;margin-top:5px}
+#d-try{margin-top:12px;width:100%;min-height:44px;border-radius:12px;background:var(--gold)}
+.tvbar,.tvmock{display:none}
+.tv .rail,.tv .brand,.tv .tabs,.tv #toast,.tv #c-a,.tv #c-x,.locked .dock,.locked #chips,.locked #tags{display:none!important}
+.tv #gl,.tv .chip,.tv .wk{pointer-events:none}
+.tv #gods,.tv #rooms{display:none}.tv #work{display:flex!important}
+.tv:not(.locked) .tvbar{display:flex;position:fixed;z-index:2;left:14px;right:14px;top:calc(env(safe-area-inset-top) + 12px);align-items:center;gap:10px;flex-wrap:wrap}
+.tvbar>*{background:var(--paper);border-radius:10px;padding:5px 11px;font-size:14px}.tvbar b{font-size:17px;font-weight:500}.tvbar .ro{background:var(--jade);color:#fff}.tvbar strong{margin-left:auto;font-size:24px;font-weight:500;font-variant-numeric:tabular-nums}
+.tv .tvmock{display:flex;position:fixed;z-index:6;right:14px;top:66px;gap:6px;align-items:center;font-size:12px;background:var(--gold);border-radius:10px;padding:3px 4px 3px 10px}.tvmock button{background:var(--paper);border-radius:8px;padding:9px 10px;font-size:12px}
+#gate{position:fixed;inset:0;z-index:4;display:grid;place-items:center;padding:112px 16px 16px;overflow:auto;background:rgba(58,14,10,.72)}
+.g-in{display:flex;flex-wrap:wrap;gap:20px 44px;align-items:center;justify-content:center;background:var(--paper);border-radius:26px;padding:24px;max-width:100%}
+.g-l{text-align:center;width:min(330px,calc(100vw - 84px))}.g-l h2{font-weight:500;font-size:23px;margin:8px 0 2px}.g-l p{font-size:14px}
+.seal{display:inline-block;font:400 38px/1 var(--han);background:var(--red);color:#ffe3a0;padding:11px 10px 9px;border-radius:12px}
+#g-dots{display:flex;justify-content:center;gap:4px;margin:14px 0 9px}#g-dots i{font-style:normal;font-size:21px;font-weight:500;flex:0 1 25px;height:36px;line-height:34px;border-bottom:3px solid var(--line)}#g-dots .gap{margin-left:9px}#g-dots .on{border-color:var(--red)}
+#g-msg.bad{color:var(--red);font-weight:400}.g-l #g-demo{font-size:12px;margin-top:9px;background:#ffe7b0;border-radius:8px;padding:4px}
+#g-pad{display:grid;grid-template-columns:repeat(3,78px);gap:8px}#g-pad button{height:56px;border-radius:14px;font-size:22px;background:#f6e6c6}#g-pad button:nth-child(10),#g-pad button:nth-child(12){font-size:15px}
+#rest{position:fixed;inset:0;z-index:5;width:100%;background:#120a1e;color:#cbb58a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:16px}#rest strong{font-size:84px;font-weight:300;line-height:1.1}
+@media (max-width:899px){.tv .tvmock{top:112px}}
+@media (min-width:1100px){.tv .chip{font-size:15px;padding:4px 10px}.tv .chip b{font-size:18px}.tv .strip .wk{flex:1 1 0;min-width:0;padding:10px 4px}.tv .strip{width:100%}.tv .wk span{font-size:13px}.tv .wk b{font-size:24px}.tv .wk[data-n] b{font-size:14px;line-height:2.2}.tv .dock{padding-left:12px!important}.tv .card{bottom:128px!important}.tv .card #c-w{font-size:17px}}
 @media (min-width:900px){.card{position:fixed;left:14px;bottom:16px;width:340px}.dock{padding-left:360px;padding-right:12px}}
 </style>
 </head>
@@ -77,6 +110,7 @@ button:focus-visible{outline:3px solid var(--jade);outline-offset:2px}
   <button id="night" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z"/></svg>กลางคืน</button>
   <button id="spin" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5"/></svg>หมุนเอง</button>
   <button id="sim"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 9-12h-6z"/></svg>จำลอง</button>
+  <button id="screens" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>จออื่น</button>
 </div>
 <div class="dock">
   <div id="toast" role="status" hidden></div>
@@ -89,6 +123,20 @@ button:focus-visible{outline:3px solid var(--jade);outline-offset:2px}
   <div class="strip" id="gods" hidden></div>
   <div class="strip" id="rooms" hidden></div>
 </div>
+<div class="tvbar"><b id="tv-n"></b><span class="ro">ดูอย่างเดียว</span><span id="tv-u"></span><strong id="tv-c"></strong></div>
+<div class="tvmock"><span>ม็อกอัป</span><button id="tv-rest">ดูตอนพักจอ</button><button id="tv-exit">ออกจากตัวอย่าง</button></div>
+<section id="gate" hidden aria-labelledby="g-h"><div class="g-in">
+  <div class="g-l"><b class="seal" aria-hidden="true">宫</b><h2 id="g-h">วังจิ๋ว ออฟฟิศ</h2><p>ใส่รหัสดูอย่างเดียว 10 หลัก</p><div id="g-dots" aria-hidden="true"></div><p id="g-msg" role="status"></p><p id="g-demo"></p></div>
+  <div id="g-pad"></div></div></section>
+<button id="rest" hidden><strong id="r-c"></strong><span>พักจอ 20:00 ถึง 06:00 น.</span><span>เปิดเองตอนเช้า หรือแตะเพื่อดูตอนนี้</span></button>
+<dialog id="dlg" aria-labelledby="d-h">
+  <header><h2 id="d-h">เปิดบนจออื่น</h2><button id="d-close">ปิด</button></header>
+  <p>เปิดหน้า <b>/palace</b> ของเว็บนี้บนจอนั้น แล้วใส่รหัส จอจะเห็นแค่ตัวเลขรวมในวัง เข้าแดชบอร์ดหรือแก้อะไรไม่ได้</p>
+  <ul id="d-list"></ul>
+  <div id="d-new" hidden><span id="d-for"></span><strong id="d-code"></strong><span>จดไว้ตอนนี้ ปิดหน้าต่างแล้วจะไม่แสดงอีก</span></div>
+  <form id="d-form"><label for="d-name">ชื่อจอใหม่</label><div><input id="d-name" maxlength="30" autocomplete="off" placeholder="เช่น ทีวีห้องประชุม"><button id="d-make" class="go">สร้างรหัส</button></div><p id="d-hint"></p></form>
+  <button id="d-try">ม็อกอัป: ลองดูหน้าจออื่น</button>
+</dialog>
 <div id="load">กำลังสร้างวัง…</div>
 <div id="err">เครื่องนี้เปิดภาพ 3D ไม่ได้ ลองรีเฟรช หรือเปิดด้วย Chrome / Safari รุ่นใหม่</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -98,5 +146,6 @@ button:focus-visible{outline:3px solid var(--jade);outline-offset:2px}
 <script src="js/cast.js"></script>
 <script src="js/work.js"></script>
 <script src="js/main.js"></script>
+<script src="js/display.js"></script>
 </body>
 </html>
