@@ -24,7 +24,7 @@ const APP_PERMISSION: Record<SessionKind, Permission> = { field: 'field.use', ad
 const lockFailsFor = (key: string) => (key.startsWith('ip:') ? 30 : 5);
 const LOCK_MS = 15 * 60_000;
 
-function isSecure(c: Context) {
+export function isSecure(c: Context) {
   return new URL(c.req.url).protocol === 'https:';
 }
 
@@ -44,7 +44,7 @@ export function validateNewPassword(pw: unknown): string {
   return pw;
 }
 
-async function checkLock(env: Env, keys: string[], now: number) {
+export async function checkLock(env: Env, keys: string[], now: number) {
   for (const key of keys) {
     const r = await env.DB.prepare(`SELECT locked_until FROM login_attempts WHERE key = ?`).bind(key).first<{ locked_until: number | null }>();
     if (r?.locked_until && r.locked_until > now) {
@@ -53,7 +53,7 @@ async function checkLock(env: Env, keys: string[], now: number) {
   }
 }
 
-async function recordFail(env: Env, keys: string[], now: number) {
+export async function recordFail(env: Env, keys: string[], now: number) {
   for (const key of keys) {
     await env.DB.prepare(
       `INSERT INTO login_attempts (key, fails, locked_until, updated_at) VALUES (?1, 1, NULL, ?2)

@@ -1,4 +1,4 @@
-import { b64, fromB64 } from './util';
+import { b64, b64url, fromB64 } from './util';
 
 const enc = new TextEncoder();
 
@@ -53,4 +53,10 @@ export async function decryptSecret(payload: string, keyB64: string): Promise<st
   const [ivB64, ctB64] = payload.split('.');
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(ivB64) }, await aesKey(keyB64), fromB64(ctB64));
   return new TextDecoder().decode(pt);
+}
+
+/** HMAC-SHA256 with a base64 key, as URL-safe text (signed links, view-only screen codes). */
+export async function hmacSign(keyB64: string, data: string): Promise<string> {
+  const k = await crypto.subtle.importKey('raw', fromB64(keyB64), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return b64url(new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(data))));
 }

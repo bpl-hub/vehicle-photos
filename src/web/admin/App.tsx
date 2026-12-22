@@ -1,5 +1,5 @@
 import { AlertBar, type ActiveAlert } from './Alerts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePresence } from '../shared/presence';
 import { api, ApiError } from '../shared/api';
 import { MeContext, TodayContext, type Me } from './context';
@@ -15,10 +15,14 @@ import { Seal } from '../shared/Wuhou';
 import { HongyaScene, usePauseWhenAway } from './Hongya';
 import { ROLE_LABELS } from '../../shared/permissions';
 import type { TodaySummary } from '../../shared/types';
+import { lazyPiece } from '../palace/lazy';
+
+/** Its own piece: three.js is only downloaded when this page is opened. */
+const Palace = lazyPiece(() => import('./Palace'));
 
 const ROLE_TH: Record<string, string> = ROLE_LABELS;
 
-const NAV = [
+export const NAV = [
   { path: 'history', label: 'ประวัติชุดรูป', perm: 'sets.view', icon: 'M4 6h16M4 12h16M4 18h10' },
   { path: 'field', label: 'ตั้งค่าแอปภาคสนาม', perm: 'config.edit', icon: 'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2' },
   { path: 'workflow', label: 'ขั้นตอนการถ่ายและภาษา', perm: 'config.edit', icon: 'M5 6h4v4H5zM15 6h4v4h-4zM10 16h4v4h-4zM7 10v3h10v-3M12 13v3' },
@@ -26,6 +30,7 @@ const NAV = [
   { path: 'ocr', label: 'อ่านป้ายทะเบียน (OCR)', perm: 'sets.view', icon: 'M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 9h10v6H7z' },
   { path: 'drive', label: 'Google Drive และการเก็บรักษา', perm: 'storage.view', icon: 'M8 3h8l6 10-4 7H6l-4-7zM2 13h20M8 3l8 17M16 3 8 20' },
   { path: 'audit', label: 'บันทึกการใช้งาน', perm: 'audit.view', icon: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3' },
+  { path: 'palace', label: 'วังจิ๋ว ออฟฟิศ', perm: 'storage.view', icon: 'M3 10c4 0 7-2 9-6 2 4 5 6 9 6M6 10v9h12v-9M10 19v-5h4v5' },
 ];
 
 function useHashRoute() {
@@ -148,7 +153,7 @@ export function App() {
               </button>
             </div>
           </aside>
-          <main className={`content${active?.path === 'history' ? ' content-hongya' : ''}`}>
+          <main className={`content${active?.path === 'history' ? ' content-hongya' : active?.path === 'palace' ? ' content-palace' : ''}`}>
             {value.demo && <div className="banner banner-demo">โหมด DEMO — Google Drive ถูกจำลองในเครื่องและมีบัญชีทดสอบ ห้ามใช้กับข้อมูลจริง</div>}
             <AlertBar alerts={alerts} onChange={setAlerts} />
             {newVersion && (
@@ -166,6 +171,11 @@ export function App() {
             {active?.path === 'ocr' && <OcrPage />}
             {active?.path === 'drive' && <DriveStorage />}
             {active?.path === 'audit' && <AuditLog />}
+            {active?.path === 'palace' && (
+              <Suspense fallback={<div className="center"><span className="spinner" aria-label="กำลังโหลด" /></div>}>
+                <Palace />
+              </Suspense>
+            )}
           </main>
         </div>
       </TodayContext.Provider>

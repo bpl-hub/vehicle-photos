@@ -2,7 +2,8 @@ import { connectedAgents } from '../ocrhub';
 import type { Env } from '../env';
 import type { AppSettings, OcrKind } from '../../shared/types';
 import { extractSlipPlate, extractThaiPlate, normalizePlate, plateCore, plateDigits, extractBarCode, isBarCode, normalizeBarCode, reverseText, extractParcelNo, normalizeParcelNo, reconcileParcel, type ParcelCheck, type ParcelReads } from '../../shared/plate';
-import { b64, fromB64 } from '../util';
+import { b64 } from '../util';
+import { hmacSign } from '../crypto';
 import type { DriveClient } from '../drive/types';
 import { syncRoundFolderName } from '../drive/folders';
 import { getCache } from './cache';
@@ -152,22 +153,16 @@ export async function decideRoute(env: Env, settings: AppSettings, now = Date.no
 }
 
 // ---------- signed image links (let Google fetch the photo itself) ----------
-async function hmac(key: string, data: string) {
-  const k = await crypto.subtle.importKey('raw', fromB64(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(data));
-  return b64(new Uint8Array(sig)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
 export async function signedImageUrl(env: Env, baseUrl: string, imageId: string, now = Date.now()) {
   if (!env.TOKEN_ENC_KEY || !baseUrl) return null;
   const exp = now + 10 * 60_000;
-  const sig = await hmac(env.TOKEN_ENC_KEY, `${imageId}.${exp}`);
+  const sig = await hmacSign(env.TOKEN_ENC_KEY, `${imageId}.${exp}`);
   return `${baseUrl.replace(/\/$/, '')}/api/ocr-image/${encodeURIComponent(imageId)}?exp=${exp}&sig=${sig}`;
 }
 
 export async function verifyImageSig(env: Env, imageId: string, exp: string, sig: string, now = Date.now()) {
   if (!env.TOKEN_ENC_KEY || Number(exp) < now) return false;
-  const expected = await hmac(env.TOKEN_ENC_KEY, `${imageId}.${exp}`);
+  const expected = await hmacSign(env.TOKEN_ENC_KEY, `${imageId}.${exp}`);
   if (expected.length !== sig.length) return false;
   let diff = 0;
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppBindings, Env } from './env';
 import { field } from './routes/field';
 import { admin } from './routes/admin';
+import { palace } from './routes/palace';
 import { ApiError, badRequest, errorResponse, readJson, str, uuid } from './util';
 import { createPasswordHash, validateNewPassword } from './auth/session';
 import { DemoDrive } from './drive/demo';
@@ -82,10 +83,11 @@ app.get('/api/ocr-image/:imageId', async (c) => {
 app.route('/api/ocr-agent', agent);
 app.route('/api/field', field);
 app.route('/api/admin', admin);
+app.route('/api/palace', palace);
 
 app.all('/api/*', (c) => c.json({ error: { code: 'not_found', message: 'Not found.' } }, 404));
 
-// Static assets (field app at /, dashboard at /admin/) are served by Workers Static Assets.
+// Static assets (field app at /, dashboard at /admin/, palace screen at /palace/) are served by Workers Static Assets.
 app.all('*', async (c) => {
   if (c.env.ASSETS) return c.env.ASSETS.fetch(c.req.raw);
   return c.text('Not found', 404);
