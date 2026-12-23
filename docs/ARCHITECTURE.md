@@ -150,6 +150,12 @@ Field (`/api/field`, cookie `vp_field`, roles operator/admin/super_admin):
 | `POST /rounds/:id/finalize` | idempotent DONE; 409 if anything missing/not uploaded |
 | `GET /rounds/by-client/:clientRoundId` | server view for reconciliation |
 
+Other screens (`/api/palace`, page `/palace`, cookie `vp_palace`, a view-only 10-digit code, not a user account):
+`POST /login`, `GET /` (today's totals), `GET /backlog` (30-day totals). Totals only. Screens, rest time, the
+10-minute backlog and the weather live in `settings` (`palace_*`). Managed with `/api/admin/palace/screens` and
+`/api/admin/palace/rest` (permission `palace.screens`, Super Admin only); the dashboard reads the same numbers
+from `/api/admin/palace` and `/api/admin/palace/backlog`. Weather needs `MET_CONTACT` (see `services/weather.ts`).
+
 Admin (`/api/admin`, cookie `vp_admin`, roles reviewer/admin/super_admin, every route
 permission-checked server-side — see `src/worker/auth/permissions.ts`):
 

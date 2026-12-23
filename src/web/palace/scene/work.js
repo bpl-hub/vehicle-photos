@@ -121,8 +121,10 @@ function tick(dt,t,v){
 }
 /* ป้ายมุมกว้าง: กันทับกันเองและกันหลบใต้ปุ่มขวา */
 const edge=y=>!O.tv&&y<250?76:4;/* ปุ่มขวาบน */
-function spread(far,v){const L=[];W.forEach((w,i)=>{const e=chips[i];if(far)q.copy(w.p).project(v.camera);if(!far||q.z>1||Math.abs(q.x)>1.15||Math.abs(q.y)>1.02){e.style.display='none';return;}e.style.display='';const W2=(e.offsetWidth||90)/2;let x=(q.x+1)/2*O.vw,y=(1-q.y)/2*O.vh;const rail=edge(y);x=Math.max(W2+4,Math.min(O.vw-rail-W2,x));if(y<82&&(O.tv||x-W2<330))y=82;L.push({e,x,y,w:W2});});
+function spread(far,v){const L=[],now=O.tv?null:O.root.querySelector('.pl-now'),low=now?now.offsetTop+now.offsetHeight+30:82,right=now?now.offsetLeft+now.offsetWidth+4:1e9;const under=(x,y,w)=>y<low&&x-w<right;W.forEach((w,i)=>{const e=chips[i];if(far)q.copy(w.p).project(v.camera);if(!far||q.z>1||Math.abs(q.x)>1.15||Math.abs(q.y)>1.02){e.style.display='none';return;}e.style.display='';const W2=(e.offsetWidth||90)/2;let x=(q.x+1)/2*O.vw,y=(1-q.y)/2*O.vh;const rail=edge(y);x=Math.max(W2+4,Math.min(O.vw-rail-W2,x));if(under(x,y,W2))y=low;L.push({e,x,y,w:W2});});
   L.sort((a,b)=>b.y-a.y);for(let i=0;i<L.length;i++)for(let n=0;n<4;n++){const h=L.slice(0,i).find(o=>Math.abs(o.x-L[i].x)<o.w+L[i].w+3&&Math.abs(o.y-L[i].y)<25);if(!h)break;L[i].y=h.y-25;}
+  /* ถูกดันขึ้นไปใต้ป้ายเวลา: ย้ายลงมาที่ว่างด้านล่างแทน */
+  L.forEach(o=>{if(!under(o.x,o.y,o.w))return;o.y=low;for(let n=0;n<L.length;n++){const h=L.find(q=>q!==o&&Math.abs(q.x-o.x)<q.w+o.w+3&&Math.abs(q.y-o.y)<25);if(!h)break;o.y=h.y+25;}});
   L.forEach(o=>{o.e.style.left=o.x+'px';o.e.style.top=o.y+'px';});}
 function place(e,p,v){if(p){p.project(v.camera);if(p.z<1&&Math.abs(p.x)<1.05&&Math.abs(p.y)<1.05){e.style.display='';const y=(1-p.y)/2*O.vh,W2=(e.offsetWidth||90)/2;e.style.left=Math.max(W2+4,Math.min(O.vw-W2-edge(y),(p.x+1)/2*O.vw))+'px';e.style.top=y+'px';return;}}e.style.display='none';}
 O.work={build,tick,duty,open:k=>open(W.findIndex(w=>w.k===k)),setLight,setBacklog,close,hot:()=>I.filter(i=>i.l>0).sort((a,b)=>b.l-a.l).map(i=>i.k),item:by,mark:k=>cards.forEach((c,i)=>c.setAttribute('aria-pressed',W[i].k===k))};

@@ -19,6 +19,7 @@ import { ApiError, badRequest, conflict, forbidden, notFound } from '../util';
 import { loadAlertStates, utcDay, type AlertState } from './alerts';
 import { getSettings } from './config';
 import { todayNumbers } from './today';
+import { palaceWeather } from './weather';
 
 /**
  * "วังจิ๋ว ออฟฟิศ" (docs/ideas/office-animation.md): totals for the 3D palace, and the view-only
@@ -58,10 +59,11 @@ async function onlineCount(env: Env, now: number): Promise<number> {
 /** Cheap part: about one row per set taken today, plus a few small lookups. */
 export async function palaceLight(env: Env, now = Date.now()): Promise<PalaceLight> {
   const settings = await getSettings(env);
-  const [today, states, online, exported] = await Promise.all([
+  const [today, states, online, weather, exported] = await Promise.all([
     todayNumbers(env, settings, now),
     loadAlertStates(env),
     onlineCount(env, now),
+    palaceWeather(env, now).catch(() => null),
     env.DB.prepare(`SELECT COALESCE(SUM(exports), 0) AS n FROM export_usage WHERE day = ?`).bind(bangkokDate(now)).first<{ n: number }>(),
   ]);
   const connected = !!(env.CF_ANALYTICS_KEY && env.CF_ACCOUNT_ID);
@@ -88,7 +90,7 @@ export async function palaceLight(env: Env, now = Date.now()): Promise<PalaceLig
     alerts: live.flatMap((s) => (s && s.level >= 90 ? [s.key] : [])),
     online,
     exports: exported?.n ?? 0,
-    weather: null,
+    weather,
   };
 }
 

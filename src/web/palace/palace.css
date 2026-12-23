@@ -27,6 +27,10 @@
 .pl-now { position: absolute; left: 14px; top: 12px; z-index: 2; display: flex; align-items: center; gap: 0 8px; flex-wrap: wrap; max-width: calc(100% - 96px); background: var(--paper); border-radius: 12px; font-size: 12.5px; pointer-events: none; }
 .palace .pl-now { padding: 4px 12px; }
 .pl-now b { font-weight: 500; font-size: 18px; font-variant-numeric: tabular-nums; }
+#pl-n-c { font-size: 10px; font-weight: 300; }
+#pl-n-c a { color: inherit; pointer-events: auto; }
+.is-tv #pl-n-c a { pointer-events: none; text-decoration: none; }
+.palace .pl-tvbar #pl-n-c { font-size: 11px; }
 .pl-rail { position: absolute; right: 12px; top: 12px; z-index: 2; display: flex; flex-direction: column; gap: 7px; }
 .palace .pl-rail button { width: 58px; min-height: 50px; border-radius: 14px; background: var(--paper); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; }
 .pl-rail svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

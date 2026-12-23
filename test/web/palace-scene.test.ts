@@ -83,6 +83,17 @@ describe('palace scene', () => {
     });
   }, 60_000);
 
+  it('credits the weather service only when weather is shown', () => {
+    const credit = root.querySelector<HTMLElement>('#pl-n-c')!;
+    scene.setLight(light);
+    expect(credit.hidden).toBe(true);
+    expect(root.querySelector('#pl-n-w')!.textContent).toBe('');
+    scene.setLight({ ...light, weather: { kind: 'rain', temp: 27 } });
+    expect(credit.hidden).toBe(false);
+    expect(credit.textContent).toContain('MET Norway');
+    expect(root.querySelector('#pl-n-w')!.textContent).toBe('ฝนตก 27°');
+  });
+
   it('no buttons for other screens unless allowed', () => {
     expect(root.querySelector('#pl-screens')).toBeNull();
   });
