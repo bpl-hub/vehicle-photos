@@ -97,4 +97,54 @@ describe('palace scene', () => {
   it('no buttons for other screens unless allowed', () => {
     expect(root.querySelector('#pl-screens')).toBeNull();
   });
+
+  it('shows many different sights, without repeating until all were seen', () => {
+    const s = scene.debug.scene;
+    const seen = Array.from({ length: s.shots.length }, () => s.nextShot().n);
+    expect(new Set(seen).size).toBeGreaterThanOrEqual(15);
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  it('the camera never goes through a building or underground on a sight', () => {
+    const { scene: s, O } = scene.debug;
+    const bad: string[] = [];
+    for (const shot of s.shots) {
+      if (shot.live) continue;
+      for (let k = 0; k <= 1.0001; k += 0.05) {
+        const p = s.shotEye(shot, k);
+        if (p.y < 0.5) bad.push(`${shot.n} underground`);
+        for (const R of O.halls) {
+          const q = p.clone().applyMatrix4(R.inv);
+          if (Math.abs(q.x) < R.o.w / 2 + 2 && Math.abs(q.z) < R.o.d / 2 + 2 && q.y > -1 && q.y < R.topY) bad.push(`${shot.n} in hall ${R.o.x},${R.o.z}`);
+        }
+      }
+    }
+    expect([...new Set(bad)]).toEqual([]);
+  });
+
+  it('somebody walking anywhere in the palace can be seen when followed', () => {
+    const { scene: s, O } = scene.debug;
+    const hidden = Object.keys(O.nodes).filter((n) => {
+      const t = O.nodes[n].clone().setY(O.nodes[n].y + 1.5);
+      return s.blocked({ t, az: 0.6, el: 0.34, d: 23 }) && s.blocked(s.clearView(t, 0.6, 0.34, 23));
+    });
+    // Inside the three gates people walk under a roof: hidden for a moment only.
+    expect(hidden.every((n) => ['gs', 'gn', 't1', 't2', 'g2', 'g3'].includes(n)), hidden.join()).toBe(true);
+  });
+
+  it('a sight ends when somebody takes the camera', () => {
+    const s = scene.debug.scene;
+    expect(scene.scenic()).toBeGreaterThan(5000);
+    expect(s.touring()).toBe(true);
+    root.querySelector<HTMLElement>('#pl-home')!.click();
+    expect(s.touring()).toBe(false);
+  });
+
+  it('closed buildings are drawn as one piece per material', () => {
+    const { O } = scene.debug;
+    for (const R of O.halls) {
+      const parts = R.parts.length;
+      expect(R.solid.length).toBeLessThan(parts / 2);
+    }
+  });
 });

@@ -52,7 +52,7 @@ export function mountPalace(root,{tv,onScreens,onLost}={}){
     return{
       setLight(v){O.work.setLight(v);$('n-c').hidden=!(v&&v.weather);if(tv){if(v)at=hm(v.at);$('tv-u').textContent=v?'อัปเดต '+at:at?'ต่อเน็ตไม่ได้ · อัปเดตล่าสุด '+at:'';}},
       setBacklog:v=>O.work.setBacklog(v),
-      wide(){scene.home();scene.spin();},
+      wide(){scene.home(true);scene.spin();},scenic:()=>scene.scenic(),visit:()=>scene.visit(),
       open:k=>O.work.open(k),hot:()=>O.work.hot(),pause:scene.pause,
       destroy(){stopTimers();ro.disconnect();cv.removeEventListener('webglcontextlost',lost);scene.destroy();root.textContent='';},
       debug:{O,scene},

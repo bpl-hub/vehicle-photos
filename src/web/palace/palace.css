@@ -96,7 +96,7 @@
 /* Other screens */
 .pl-full { position: fixed; inset: 0; background: #f7e6d2; }
 .pl-full > .palace { position: absolute; inset: 0; }
-.is-tv :is(.pl-tabs, #pl-toast, #pl-c-a, #pl-c-x) { display: none !important; }
+.is-tv :is(.pl-tabs, #pl-c-a, #pl-c-x) { display: none !important; }
 .is-tv :is(#pl-gl, .pl-chip, .pl-wk) { pointer-events: none !important; }
 .is-tv :is(#pl-gods, #pl-rooms) { display: none; }
 .is-tv #pl-work { display: flex !important; }

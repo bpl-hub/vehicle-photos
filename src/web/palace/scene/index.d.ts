@@ -6,6 +6,10 @@ export interface PalaceScene {
   /** Whole palace, turning by itself (unless reduced motion). */
   wide(): void;
   open(key: string): void;
+  /** Starts the next sight (gate, bridges, garden, a god riding by…); how long it takes in ms. */
+  scenic(): number;
+  /** Looks into a room, a different one each time. */
+  visit(): void;
   /** Rooms that need a look, most urgent first. */
   hot(): string[];
   /** Stop / go on drawing. */

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 export default function(O){
 const {V,col,rnd,M,Part,uvs,plane,roof,rbox,C,FIT}=O,PI=Math.PI;
 O.buildWorld=function(scene){
-  const P=new Part();
+  const P=new Part(true);
   /* ฐานวัง: แผ่นลอยขอบมน */
   const slab=(w,d,r,h,y,z,mat,c)=>{const s=new THREE.Shape(),a=w/2,b=d/2;s.moveTo(-a+r,-b);s.lineTo(a-r,-b);s.quadraticCurveTo(a,-b,a,-b+r);s.lineTo(a,b-r);s.quadraticCurveTo(a,b,a-r,b);s.lineTo(-a+r,b);s.quadraticCurveTo(-a,b,-a,b-r);s.lineTo(-a,-b+r);s.quadraticCurveTo(-a,-b,-a+r,-b);
     const g=new THREE.ExtrudeGeometry(s,{depth:h,bevelEnabled:true,bevelSize:.8,bevelThickness:.8,bevelSegments:3,curveSegments:10});const u=g.attributes.uv,p=g.attributes.position;for(let i=0;i<u.count;i++)u.setXY(i,p.getX(i)/18,p.getY(i)/18);P.add(g,mat,c,0,y,z,PI/2,0,0,1,1,1,0);};
@@ -90,10 +90,10 @@ O.buildWorld=function(scene){
   /* ต้นไม้ในลานและรอบคู */
   [-1,1].forEach(k=>{blossom(P,k*47,80,1.4);cypress(P,k*38,84,1.2);blossom(P,k*30,80,1.2);cypress(P,k*50,58,1);blossom(P,k*47,-14.5,1);cypress(P,k*37,-42,1);blossom(P,k*49,13.5,1.1);});
   for(let i=0;i<54;i++){const k=i%2?1:-1,z=-178+Math.floor(i/2)*11.4,x=k*(80+(i*7)%5);if(z>118)continue;i%3?cypress(P,x,z,.95+(i%4)*.13,-1.1):blossom(P,x,z,1.3,-1.1);}
-  P.build(scene);
+  P.build(scene,{tile:{n:6,z0:-180,size:50}});
 };
 /* ---------- ชิ้นส่วนกลางแจ้ง ---------- */
-function rail(P,x0,z0,x1,z1,y){const l=Math.hypot(x1-x0,z1-z0),n=Math.max(1,Math.round(l/2.5)),ry=-Math.atan2(z1-z0,x1-x0);const pg=rbox(.36,1.25,.36,.06),b=new THREE.SphereGeometry(.24,8,6);for(let i=0;i<=n;i++){const x=x0+(x1-x0)*i/n,z=z0+(z1-z0)*i/n;P.add(pg,'solid',C.marble,x,y+.62,z,0,ry,0);P.add(b,'solid',C.marble,x,y+1.4,z,0,0,0,1,1.25,1);}
+function rail(P,x0,z0,x1,z1,y){const l=Math.hypot(x1-x0,z1-z0),n=Math.max(1,Math.round(l/2.5)),ry=-Math.atan2(z1-z0,x1-x0);const pg=new THREE.BoxGeometry(.36,1.25,.36),b=new THREE.SphereGeometry(.24,7,4);for(let i=0;i<=n;i++){const x=x0+(x1-x0)*i/n,z=z0+(z1-z0)*i/n;P.add(pg,'solid',C.marble,x,y+.62,z,0,ry,0);P.add(b,'solid',C.marble,x,y+1.4,z,0,0,0,1,1.25,1);}
   P.box(l,.22,.24,'solid',C.marble,(x0+x1)/2,y+.95,(z0+z1)/2,ry,.05);P.add(new THREE.BoxGeometry(l,.42,.12),'solid',C.marble2,(x0+x1)/2,y+.42,(z0+z1)/2,0,ry,0);}
 function railRect(P,x,z,w,d,y){const a=w/2-.3,b=d/2-.3;rail(P,x-a,z+b,x+a,z+b,y);rail(P,x-a,z-b,x+a,z-b,y);rail(P,x-a,z-b,x-a,z+b,y);rail(P,x+a,z-b,x+a,z+b,y);}
 function terr(P,x,z,w,d,y,h,gap){P.box(w,h,d,'solid',C.marble,x,y+h/2,z,0,.06);P.box(w+.5,.24,d+.5,'solid',C.marble,x,y+h-.1,z,0,.08);P.box(w+.6,.3,d+.6,'solid',C.marble2,x,y+.15,z,0,.08);plane(P,'slab',w-.8,d-.8,x,y+h+.03,z,7);

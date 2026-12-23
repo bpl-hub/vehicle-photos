@@ -63,14 +63,14 @@ function dougong(P,w,d,y,s){
 O.hall=function(scene,o){
   const {w,d}=o,h=o.h||5.4,g=new THREE.Group();g.position.set(o.x,o.y||0,o.z);g.rotation.y=o.ry||0;scene.add(g);
   const R={o,g,h,walls:[],k:0,occ:0,leaves:[],doorK:0,spots:[],anim:[],topY:0};
-  const st=new Part(),n=o.bays||Math.max(3,Math.round(w/4.4)|1),bay=w/n;
+  const st=new Part(true),n=o.bays||Math.max(3,Math.round(w/4.4)|1),bay=w/n;
   st.box(w+3.4,.5,d+3.4,'solid',C.marble,0,.25,0,0,.08);st.box(w+3.9,.2,d+3.9,'solid',C.marble2,0,.1,0,0,.05);
   [1].concat(o.through?[-1]:[]).forEach(k=>{st.box(bay+1.6,.25,1,'solid',C.marble2,0,.125,k*(d/2+2.2),0,.05);});
   plane(st,'floor',w+.6,d+.6,0,.512,0,7);st.build(g);
   /* ผนัง 4 ด้าน แยกกลุ่ม จะได้ลดลงเมื่อบังสายตา */
   const colH=h,column=(P,x,z)=>{P.cyl(.36,.4,colH,'gloss',C.lac,x,colH/2,z,14);P.lathe([[0,0],[.66,0],[.68,.1],[.5,.24],[0,.24]],'solid',C.marble,x,0,z,1,14);};
   for(let s=0;s<4;s++){
-    const W=new THREE.Group();W.position.y=.5;g.add(W);R.walls.push(W);const P=new Part(),len=s%2?d:w;
+    const W=new THREE.Group();W.position.y=.5;g.add(W);R.walls.push(W);const P=new Part(true),len=s%2?d:w;
     const q=P.at(0,0,0,s*PI/2),off=(s%2?w:d)/2;/* แกน z ของกรอบนี้ชี้ออกนอกเสมอ */
     if(s%2){const m=Math.max(2,Math.round(d/4.4));for(let i=1;i<m;i++)column(q,-d/2+i*d/m,off);}
     else for(let i=0;i<=n;i++)column(q,-w/2+i*bay,off);
@@ -95,7 +95,7 @@ O.hall=function(scene,o){
     P.build(W);
   }
   /* ส่วนหลังคา: คานลายสี + ค้ำยัน + หลังคา ยกออกทั้งชุดได้ */
-  const rg=R.roof=new THREE.Group();rg.position.y=.5+h;g.add(rg);const P=new Part(),ov=o.ov||Math.min(3.2,2+d*.07);
+  const rg=R.roof=new THREE.Group();rg.position.y=.5+h;g.add(rg);const P=new Part(true),ov=o.ov||Math.min(3.2,2+d*.07);
   const band=(W,D,y,H)=>{[0,1,2,3].forEach(s=>{const len=s%2?D:W,of=(s%2?W:D)/2;P.at(0,y+H/2,0,s*PI/2).add(uvs(new THREE.BoxGeometry(len+.5,H,.5),Math.max(1,Math.round(len/4)),1),'beam',0xffffff,0,0,of);});};
   band(w,d,0,1);dougong(P,w+.2,d+.2,1);
   let y=1.62;const rh=o.rh||d*.34+1,shape=o.shape||'hip',tint=o.tint;
