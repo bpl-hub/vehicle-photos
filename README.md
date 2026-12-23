@@ -174,6 +174,7 @@ npx wrangler whoami
 | `DRIVE_ROOT_FOLDER_ID` | var | ID ของโฟลเดอร์หลักเริ่มต้น |
 | `PASSWORD_ITERATIONS` | var | จำนวนรอบ PBKDF2 (สูงสุด 100000) ถ้าล็อกอินแล้วเจอ error CPU limit บนแผนฟรี ให้ลดเป็น 50000 |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | secret | OAuth client |
+| `MET_CONTACT` | secret (ไม่บังคับ) | เว็บหรืออีเมลบริษัท ส่งให้ MET Norway ตอนขอพยากรณ์อากาศของวังจิ๋ว · ใส่ = ยอมรับ[เงื่อนไขการใช้](https://docs.api.met.no/doc/TermsOfService) · ไม่ใส่ = ไม่โชว์อากาศ |
 | `TOKEN_ENC_KEY` | secret | key 32 ไบต์ (base64) ใช้เข้ารหัส refresh token — workflow สร้างให้อัตโนมัติ (ถ้าเปลี่ยนค่าทีหลัง ต้องเชื่อม Google Drive ใหม่) |
 | `SETUP_TOKEN` | secret | ใช้สร้าง Super Admin คนแรก |
 | `PUBLIC_BASE_URL` | secret/var | (ไม่บังคับ) URL ที่ใช้ทำ OAuth redirect |

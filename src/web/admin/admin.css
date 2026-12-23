@@ -170,6 +170,17 @@
   .i18n-row { grid-template-columns: 1fr; }
 }
 
+/* Palace page: the 3D view fills the whole content area; notices keep their own margin above it. */
+.content-palace { padding: 0; gap: 0; height: 100vh; min-height: 560px; }
+.content-palace > * { flex: none; }
+.content-palace > :not(.palace):not(.pl-dlg) { margin: 12px 16px; }
+.content-palace > .palace { flex: 1 1 0; min-height: 420px; }
+@media (max-width: 820px) {
+  .content-palace { padding: 0; height: auto; min-height: 0; }
+  /* 75 %: the page can still be scrolled beside the palace. */
+  .content-palace > .palace:not(.is-flat) { flex: none; height: 75vh; height: 75svh; }
+}
+
 /* OCR page */
 .mode-list { display: flex; flex-direction: column; gap: 8px; }
 .mode-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--surface-2); }

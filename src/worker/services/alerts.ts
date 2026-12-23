@@ -88,7 +88,7 @@ export function alertText(s: Pick<AlertState, 'key' | 'level' | 'value'>): strin
 }
 
 // ---------- storage ----------
-async function loadStates(env: Env): Promise<Map<AlertKey, AlertState>> {
+export async function loadAlertStates(env: Env): Promise<Map<AlertKey, AlertState>> {
   const { results } = await env.DB.prepare(`SELECT key, level, value, notified_at, acked_at, updated_at FROM alert_state`).all<any>();
   const m = new Map<AlertKey, AlertState>();
   for (const r of results) {
@@ -112,7 +112,7 @@ function saveStmt(env: Env, s: AlertState) {
 
 /** Alerts to show on the dashboard (one small read: the table has at most 4 rows). */
 export async function activeAlerts(env: Env): Promise<ActiveAlert[]> {
-  const states = await loadStates(env);
+  const states = await loadAlertStates(env);
   return [...states.values()]
     .filter((s) => s.level > 0)
     .map((s) => ({ key: s.key, level: s.level, text: alertText(s), since: s.value.since ?? s.updatedAt, acked: !!s.ackedAt }));
@@ -187,7 +187,7 @@ export function nextState(prev: AlertState | undefined, key: AlertKey, level: nu
 export async function checkAlerts(env: Env, deps: CheckDeps = {}) {
   const now = deps.now ?? Date.now();
   const settings = await getSettings(env);
-  const states = await loadStates(env);
+  const states = await loadAlertStates(env);
   const out: { key: AlertKey; state: AlertState; notify: string | null }[] = [];
   const consider = (key: AlertKey, level: number, value: Record<string, any>, newPeriod = false) => {
     const prev = states.get(key);

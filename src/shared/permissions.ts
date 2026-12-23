@@ -36,6 +36,8 @@ export const PERMISSIONS = {
   'audit.view': ['super_admin', 'admin'],
   /** Create / rename / remove the saved history filter cards (shared by everyone). */
   'filters.manage': ['super_admin'],
+  /** Codes for other screens of "วังจิ๋ว ออฟฟิศ" (view-only totals). Never given to another role. */
+  'palace.screens': ['super_admin'],
   'demo.seed': ['super_admin', 'admin'],
   /** Log in to the field app and take photo sets. */
   'field.use': ['super_admin', 'admin', 'reviewer', 'operator'],
@@ -102,7 +104,7 @@ export const PERMISSION_GROUPS: { title: string; items: PermissionSwitch[] }[] =
   },
 ];
 /** Shown with a lock: only the Super Admin, not editable. */
-export const LOCKED_LABELS = ['แก้บทบาทและสิทธิ์ (หน้านี้)', 'ตั้งโควตาการส่งออก', 'ย้ายรูปลงถังขยะ Drive'];
+export const LOCKED_LABELS = ['แก้บทบาทและสิทธิ์ (หน้านี้)', 'ตั้งโควตาการส่งออก', 'ย้ายรูปลงถังขยะ Drive', 'สร้างรหัสเปิดวังจิ๋วบนจออื่น'];
 
 export const EDITABLE_PERMISSIONS: Permission[] = PERMISSION_GROUPS.flatMap((g) => g.items.flatMap((i) => i.perms));
 const EDITABLE = new Set<Permission>(EDITABLE_PERMISSIONS);

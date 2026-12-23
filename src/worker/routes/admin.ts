@@ -39,6 +39,8 @@ import {
 import { sanitizePresets } from '../../shared/scan';
 import { listSets, type HistoryQuery, isRecent } from '../services/history';
 import { todaySummary } from '../services/today';
+import { createScreen, deleteScreen, getRest, listScreens, ONLINE_WINDOW_MS, palaceBacklog, palaceLight, saveRest, setScreenOn } from '../services/palace';
+import type { PalaceRest, PalaceScreensInfo } from '../../shared/palace';
 import { acknowledgeAlert, activeAlerts, ALERT_KEYS, alertSetup, sendTelegram, type AlertKey } from '../services/alerts';
 import { changeImageVisibility, changeVisibility, loadVisibleSet, setDetails, updatePlate, type SetAction } from '../services/sets';
 import { cacheUsage, evictCache, getCache, type CacheKind } from '../services/cache';
@@ -534,6 +536,49 @@ admin.get('/settings', requirePermission('config.edit'), async (c) => c.json(awa
 /** History page banner: today's team numbers (team totals only) + OCR computers online. */
 admin.get('/today', requirePermission('sets.view'), async (c) => c.json(await todaySummary(c.env, await getSettings(c.env))));
 
+// ---------- วังจิ๋ว ออฟฟิศ (docs/ideas/office-animation.md) ----------
+admin.get('/palace', requirePermission('storage.view'), requirePermission('sets.view'), async (c) => c.json(await palaceLight(c.env)));
+admin.get('/palace/backlog', requirePermission('storage.view'), requirePermission('sets.view'), async (c) => c.json(await palaceBacklog(c.env)));
+
+admin.get('/palace/screens', requirePermission('palace.screens'), async (c) => {
+  const [screens, rest] = await Promise.all([listScreens(c.env), getRest(c.env)]);
+  return c.json({ screens, rest, canCreate: !!c.env.TOKEN_ENC_KEY } satisfies PalaceScreensInfo);
+});
+
+/** The code is in this answer only: it is not stored and not logged. */
+admin.post('/palace/screens', requirePermission('palace.screens'), async (c) => {
+  const name = str((await readJson<{ name: string }>(c)).name, 'ชื่อจอ', { max: 30 });
+  const user = c.get('user');
+  const made = await createScreen(c.env, name, user.id);
+  await audit(c.env, user, 'palace.screen_created', { type: 'palace_screen', id: made.id }, { name }, clientIp(c));
+  return c.json(made);
+});
+
+admin.patch('/palace/screens/:id', requirePermission('palace.screens'), async (c) => {
+  const { on } = await readJson<{ on: unknown }>(c);
+  if (typeof on !== 'boolean') throw badRequest('on must be true or false.');
+  const user = c.get('user');
+  const id = c.req.param('id');
+  await setScreenOn(c.env, id, on, user.id);
+  await audit(c.env, user, on ? 'palace.screen_on' : 'palace.screen_off', { type: 'palace_screen', id }, undefined, clientIp(c));
+  return c.json({ ok: true });
+});
+
+admin.delete('/palace/screens/:id', requirePermission('palace.screens'), async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  await deleteScreen(c.env, id, user.id);
+  await audit(c.env, user, 'palace.screen_deleted', { type: 'palace_screen', id }, undefined, clientIp(c));
+  return c.json({ ok: true });
+});
+
+admin.put('/palace/rest', requirePermission('palace.screens'), async (c) => {
+  const user = c.get('user');
+  const rest = await saveRest(c.env, await readJson<Partial<PalaceRest>>(c), user.id);
+  await audit(c.env, user, 'palace.rest_changed', {}, rest, clientIp(c));
+  return c.json({ rest });
+});
+
 admin.put('/settings', requirePermission('config.edit'), async (c) => {
   const patch = await readJson<Partial<AppSettings>>(c);
   const user = c.get('user');
@@ -867,9 +912,6 @@ admin.post('/alerts/test', requirePermission('storage.manage'), async (c) => {
   }
   return c.json({ ok: true });
 });
-
-/** A device counts as "online now" if its session was seen within this window (pings every 5.5 min, written every 5). */
-const ONLINE_WINDOW_MS = 11 * 60_000;
 
 admin.get('/users', requirePermission('users.manage'), async (c) => {
   const { results } = await c.env.DB.prepare(

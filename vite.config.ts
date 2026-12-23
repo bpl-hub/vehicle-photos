@@ -14,6 +14,7 @@ export default defineConfig({
       input: {
         field: resolve(__dirname, 'index.html'),
         admin: resolve(__dirname, 'admin/index.html'),
+        palace: resolve(__dirname, 'palace/index.html'),
       },
     },
   },

@@ -32,6 +32,11 @@ export interface Env {
   CF_ACCOUNT_ID?: string;
   /** Optional: Telegram bot key (from @BotFather) to send alerts to a chat. Never sent to browsers. */
   TELEGRAM_BOT_KEY?: string;
+  /**
+   * Optional: company web page or email sent to MET Norway with each weather request (their terms).
+   * Setting it means the owner accepts those terms; without it no weather is asked or shown.
+   */
+  MET_CONTACT?: string;
   /** PBKDF2 iterations for new password hashes (Workers cap: 100000). */
   PASSWORD_ITERATIONS?: string;
 }
