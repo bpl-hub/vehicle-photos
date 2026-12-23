@@ -79,38 +79,42 @@ describe('list shown when 3D cannot run', () => {
 });
 
 describe('tour of the other screens', () => {
-  it('whole palace 25 s, then 10 s in each room that needs a look, then again', () => {
+  const start = (hot: () => string[]) => {
     vi.useFakeTimers();
-    let hot = ['armory', 'library'];
     const log: string[] = [];
-    const stop = startTour({ wide: () => log.push('wide'), open: (k) => log.push(k), hot: () => hot });
-    expect(log).toEqual(['wide']);
+    const stop = startTour({ wide: () => log.push('wide'), open: (k) => log.push(k), hot, scenic: () => (log.push('view'), 12_000), visit: () => log.push('visit') });
+    return { log, stop };
+  };
+  it('whole palace, then the urgent rooms with sights in between, then again', () => {
+    const { log, stop } = start(() => ['armory', 'library', 'office']);
     vi.advanceTimersByTime(24_900);
     expect(log).toEqual(['wide']);
     vi.advanceTimersByTime(100);
     expect(log).toEqual(['wide', 'armory']);
     vi.advanceTimersByTime(10_000);
     expect(log).toEqual(['wide', 'armory', 'library']);
-    hot = [];
     vi.advanceTimersByTime(10_000);
-    expect(log.at(-1)).toBe('wide');
-    vi.advanceTimersByTime(25_000);
-    expect(log.at(-1)).toBe('wide');
-    const n = log.length;
+    expect(log.at(-1)).toBe('view');
+    vi.advanceTimersByTime(12_000 + 10_000 + 12_000 + 12_000);
+    expect(log).toEqual(['wide', 'armory', 'library', 'view', 'office', 'view', 'view', 'wide']);
     stop();
     vi.advanceTimersByTime(100_000);
-    expect(log).toHaveLength(n);
+    expect(log).toHaveLength(8);
+  });
+
+  it('nothing urgent: three sights and a visit to a room', () => {
+    const { log } = start(() => []);
+    vi.advanceTimersByTime(25_000 + 36_000 + 10_000);
+    expect(log).toEqual(['wide', 'view', 'view', 'view', 'visit', 'wide']);
   });
 
   it('skips a room that became normal meanwhile', () => {
-    vi.useFakeTimers();
     let hot = ['armory', 'library'];
-    const log: string[] = [];
-    startTour({ wide: () => log.push('wide'), open: (k) => log.push(k), hot: () => hot });
+    const { log } = start(() => hot);
     vi.advanceTimersByTime(25_000);
     hot = ['armory'];
     vi.advanceTimersByTime(10_000);
-    expect(log).toEqual(['wide', 'armory', 'wide']);
+    expect(log).toEqual(['wide', 'armory', 'view']);
   });
 });
 

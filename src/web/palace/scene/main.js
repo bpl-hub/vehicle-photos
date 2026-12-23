@@ -1,12 +1,16 @@
 /* วังจิ๋ว: ฉาก กล้อง การเดิน และปุ่ม */
 import * as THREE from 'three';
+import {SHOTS,ease,mix,travel,travelSec,eye} from './shots';
 /** สร้างฉากใน O.root · โยน error เมื่อเครื่องเปิด WebGL ไม่ได้ */
 export default function(O){
 const {V,col,M,CAST,ROOMS,nodes}=O,PI=Math.PI,$=O.$;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const renderer=O.renderer;
-let DPR=Math.min(devicePixelRatio||1,2);renderer.setPixelRatio(DPR);renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1;
+/* จอใหญ่ความละเอียดสูง: จำกัดจำนวนจุดที่ต้องวาดไว้ราว 2.6 ล้าน */
+let cut=1;const dpr=()=>Math.min(devicePixelRatio||1,2,Math.max(1,Math.sqrt(26e5/Math.max(1,O.root.clientWidth*O.root.clientHeight))))*cut;renderer.setPixelRatio(dpr());renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1;
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
+/* เงาใช้เฉพาะชิ้นใหญ่ ภาพที่ต้องคำนวณเงาจะได้ไม่หนักกว่าภาพอื่นมาก */
+let fine=true;{const sm=renderer.shadowMap,draw=sm.render;if(draw)sm.render=(...a)=>{const on=sm.needsUpdate&&a[0].length;if(on)O.detail(false,!fine);draw.apply(sm,a);if(on)O.detail(fine);};}
 
 /* ท้องฟ้าไล่สี ใช้เป็นแสงสะท้อนของทองด้วย */
 const skyU={a:{value:new THREE.Color(0x6db8e0)},b:{value:new THREE.Color(0xfdeedd)},n:{value:0},sd:{value:new THREE.Vector3(0,1,0)},md:{value:new THREE.Vector3(0,-1,0)},mp:{value:.5},cl:{value:0}};
@@ -118,14 +122,14 @@ function pose(p,t){O.animMount(p.mount,t+p.t0,false);p.rig.position.set(0,(p.mou
 
 /* ================= กล้อง ================= */
 const camera=new THREE.PerspectiveCamera(34,1,1,2200),orbit={t:V(0,0,-10),az:.6,el:.6,d:300};
-let goal=null,mode='palace',view='all',sel=-1,focus=null,follow=-1,spin=!reduce;
+let idle=0,shot=null,goal=null,mode='palace',view='all',sel=-1,focus=null,follow=-1,spin=!reduce;
 const asp=()=>O.vw/O.vh,nar=()=>asp()<.9;
 const ALL=()=>({t:V(0,0,nar()?-22:-26),az:nar()?.52:.62,el:nar()?.72:.56,d:nar()?520:350});
 const STAGE=()=>({t:V(0,nar()?6.6:3.6,0),az:0,el:.3,d:nar()?72:58});
 const roomCam=R=>{const w=R.o.w;return{t:loc(R,0,nar()?1.2:1.6,nar()?-.4:-.6),az:R.g.rotation.y+(nar()?.62:.42),el:nar()?.86:.74,d:nar()?Math.min(82,30+w*1.55):Math.min(66,26+w*1.05)};};
-function fly(v){let az=v.az;while(az-orbit.az>PI)az-=PI*2;while(orbit.az-az>PI)az+=PI*2;goal={t:v.t.clone(),az,el:v.el,d:v.d};}
+function fly(v){let az=v.az;while(az-orbit.az>PI)az-=PI*2;while(orbit.az-az>PI)az+=PI*2;goal={t:v.t.clone(),az,el:v.el,d:v.d,r:0};}
 const press=(id,on)=>$(id).setAttribute('aria-pressed',on);
-function setSpin(on){spin=on;press('spin',on);}
+function setSpin(on){spin=on;idle=0;if(!on)endShot();press('spin',on);}
 function tab(k){['work','gods','rooms'].forEach(n=>{press('tab-'+n,k===n);$(n).hidden=k!==n;});}
 function mark(){[...$('gods').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===sel));[...$('rooms').children].forEach((b,i)=>b.setAttribute('aria-pressed',focus===ROOMS[i].hall));O.work.mark(at?at.k:focus?focus.info.id:'');}
 function setMode(m){mode=m;press('stage',m==='stage');press('home',m==='palace'&&view==='all');}
@@ -150,7 +154,44 @@ function openRoom(i,keep){if(mode==='stage')setMode('palace');if(pickFor>=0){con
 function goRoom(g,i){const R=ROOMS[i].hall,p=gods[g];if(p.room===R&&!p.path){return openRoom(i);}const f=free(R.spots);if(!f.length)return toast('ห้องนี้เต็มแล้ว');
   sel=g;view='god';focus=null;p.hold=true;send(p,f[0],R,true);follow=g;setSpin(false);tab('gods');mark();fly({t:p.root.position.clone().add(V(0,2.4,0)),az:orbit.az,el:.56,d:nar()?46:36});press('home',false);godCard();}
 function arrived(p){if(!p.room)return godCard();focus=p.room;follow=-1;fly(roomCam(p.room));mark();godCard();}
-function home(){at=null;setMode('palace');view='all';sel=-1;focus=null;follow=-1;pickFor=-1;card(null);mark();fly(ALL());press('home',true);}
+/* ================= พาชมวัง ================= */
+const NAR=v=>nar()?Object.assign({},v,{d:Math.min(560,v.d*1.35)}):v;
+/* ตามเทพที่กำลังขี่สัตว์ ชาววังที่กำลังเดิน หรือเรือในคู */
+const LIVE=[
+ {n:'เทพออกตรวจวัง',s:12,az:.9,el:.3,d:30,live:()=>{const l=gods.filter(p=>p.path&&p.ride&&!p.room),p=l[Math.floor(Math.random()*l.length)];return p&&{n:CAST[p.i].n+' ขี่'+CAST[p.i].m,at:v=>v.copy(p.root.position).setY(p.root.position.y+3)};}},
+ {n:'ชาววัง',s:11,az:-.8,el:.34,d:20,live:()=>{const l=O.life.folk.filter(p=>p.vis&&!p.home&&(p.path||p.st)),p=l[Math.floor(Math.random()*l.length)];return p&&{n:O.life.card(p).n+' · '+O.life.card(p).w,at:v=>v.set(p.hx,p.pos.y+1.5,p.hz)};}},
+ {n:'เรือแจวในคูวัง',s:12,az:1.9,el:.5,d:30,live:()=>({n:'เรือแจวในคูวัง',at:v=>v.copy(O.life.boat.position).setY(1.5)})},
+];
+/* มีอาคารบังระหว่างกล้องกับจุดที่มองไหม */
+function blocked(v){const e=eye(v),q=V(0,0,0);for(let i=0;i<=16;i++){q.copy(v.t).lerp(e,i/16);for(const R of halls){if(Math.abs(q.x-R.g.position.x)+Math.abs(q.z-R.g.position.z)>50)continue;tv.copy(q).applyMatrix4(R.inv);if(Math.abs(tv.x)<R.o.w/2+2.4&&Math.abs(tv.z)<R.o.d/2+2.4&&tv.y>-1&&tv.y<R.topY)return true;}}return false;}
+/* ทิศที่เห็นตัวละครชัดที่สุด: เริ่มจากทิศเดิม แล้วค่อยหมุนและยกกล้อง */
+function clearView(t,az,el,d){for(const up of [0,.25,.5,.75])for(let i=0;i<12;i++){const v={t,az:az+(i%2?1:-1)*Math.ceil(i/2)*PI/6,el:Math.min(1.35,el+up),d};if(!blocked(v))return v;}return{t,az,el:1.35,d};}
+const shots=SHOTS.concat(LIVE);let bag=[],visits=[];
+const shuffle=l=>{const a=l.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+/* สุ่มลำดับ แต่ไม่ซ้ำจนกว่าจะครบทุกจุด */
+function nextShot(){if(!bag.length)bag=shuffle(shots);return bag.pop();}
+const pose0=()=>({t:orbit.t.clone(),az:orbit.az,el:orbit.el,d:orbit.d});
+function endShot(){if(view==='shot')view='free';if(shot){shot=null;if(toastT>90)toastT=0,$('toast').hidden=true;}}
+function scenic(){let s=nextShot(),l=null;while(s.live&&!(l=s.live()))s=nextShot();
+  setMode('palace');view='shot';at=null;sel=-1;focus=null;follow=-1;goal=null;card(null);mark();press('home',false);
+  let a,b;if(l){const p=l.at(V(0,0,0));const w=nar()?1.35:1;a=clearView(p,orbit.az,s.el,s.d*1.15*w);b=Object.assign({},a,{az:a.az+s.az*.6,d:s.d*.9*w});if(blocked(b))b.az=a.az-s.az*.6;}
+  else{a=NAR(s.a);b=NAR(s.b);if(Math.random()<.5)[a,b]=[b,a];}
+  const from=pose0(),go=travelSec(from,a);while(a.az-from.az>PI)a=Object.assign({},a,{az:a.az-PI*2}),b=Object.assign({},b,{az:b.az-PI*2});while(from.az-a.az>PI)a=Object.assign({},a,{az:a.az+PI*2}),b=Object.assign({},b,{az:b.az+PI*2});
+  shot={from,a,b,go,s:s.s,at:l&&l.at,k:0,up:0,p:V(0,0,0)};toast(l?l.n:s.n);toastT=99;return(go+s.s)*1000;}
+function stepShot(dt){const s=shot;s.k+=dt;if(s.at){s.at(s.p);const l=Math.min(1,dt*3);s.a.t.lerp(s.p,l);s.b.t.copy(s.a.t);}
+  const u=(s.k-s.go)/s.s,v=u<0?travel(s.from,s.a,s.k/s.go):mix(s.a,s.b,Math.min(1,u*.55+ease(u)*.45));orbit.t.copy(v.t);orbit.az=v.az;orbit.el=v.el;orbit.d=v.d;
+  if(s.at&&u>-.1){const hid=blocked(Object.assign({},v,{el:Math.min(1.38,v.el+s.up)}));s.up=Math.max(0,Math.min(1.38-v.el,s.up+(hid?.9:-.08)*dt));orbit.el=v.el+s.up;}
+  if(u>=1){endShot();return true;}}
+/* แวะห้องที่ไม่มีเรื่องด่วน ไม่ซ้ำจนครบ */
+function visit(){if(!visits.length)visits=shuffle(ROOMS.map((r,i)=>i));openRoom(visits.pop(),true);}
+/* แดชบอร์ด: ไม่มีใครแตะสักพัก ปุ่ม "หมุนเอง" จะพาชม 2 จุด แล้วกลับมุมเต็มวัง */
+let left=0;const IDLE=30;
+function autoTour(dt){if(O.tv||!spin||mode!=='palace')return;if(shot){if(stepShot(dt)){if(--left>0)scenic();else{home();idle=0;}}return;}
+  if(view!=='all'){idle=0;return;}idle+=dt;if(idle>IDLE){left=2;scenic();}}
+O.root.addEventListener('pointermove',()=>{idle=0;});
+/* จออื่น: มุมเต็มวังสลับมุมให้ไม่ซ้ำเดิม */
+let wideN=0;const WIDE=[[0,0,1],[2.4,-.16,.92],[-1.1,.3,1.02],[3.6,.06,.96],[1.2,-.22,.86]];
+function home(vary){endShot();idle=0;at=null;setMode('palace');view='all';sel=-1;focus=null;follow=-1;pickFor=-1;card(null);mark();const v=ALL(),w=WIDE[vary===true?wideN++%WIDE.length:0];fly({t:v.t,az:v.az+w[0],el:v.el+w[1],d:v.d*w[2]});press('home',true);}
 $('c-x').onclick=()=>{if(mode==='stage'){sel=-1;card(null);mark();fly(STAGE());}else home();};
 $('tab-work').onclick=()=>tab('work');$('tab-gods').onclick=()=>tab('gods');$('tab-rooms').onclick=()=>tab('rooms');$('home').onclick=()=>{const was=mode;home();if(was==='stage'){Object.assign(orbit,ALL());orbit.t=ALL().t;goal=null;}};
 $('stage').onclick=()=>{if(mode==='stage')return home();setMode('stage');view='all';sel=-1;focus=null;follow=-1;card(null);mark();setSpin(false);tab('gods');const s=STAGE();Object.assign(orbit,s);goal=null;press('home',false);};
@@ -172,14 +213,17 @@ function up(e){const had=pts.delete(e.pointerId);pinch=null;if(!had||pts.size||m
   let R=null;bd=1e9;halls.forEach(H=>{if(!H.info)return;lr.copy(ray.ray).applyMatrix4(H.inv);bx.min.set(-H.o.w/2-2,0,-H.o.d/2-2);bx.max.set(H.o.w/2+2,H.topY*.8,H.o.d/2+2);if(lr.intersectBox(bx,h)){const d=h.applyMatrix4(H.g.matrixWorld).distanceTo(camera.position);if(d<bd){bd=d;R=H;}}});
   if(R&&R!==focus)openRoom(ROOMS.indexOf(R.info));}
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('contextmenu',e=>e.preventDefault());
-cv.addEventListener('wheel',e=>{e.preventDefault();if(follow<0)goal=null;else if(goal)goal.d*=Math.exp(e.deltaY*.001);orbit.d*=Math.exp(e.deltaY*.001);clamp();},{passive:false});
+cv.addEventListener('wheel',e=>{e.preventDefault();if(shot)setSpin(false);if(follow<0)goal=null;else if(goal)goal.d*=Math.exp(e.deltaY*.001);orbit.d*=Math.exp(e.deltaY*.001);clamp();},{passive:false});
 
 /* ================= เปิดหลังคา ลดผนังที่บังสายตา ================= */
 const tv=V(0,0,0),cvw=V(0,0,0),foot=V(0,0,0);
 function fade(R,k){if(!R.fm){R.fm=[];R.roof.traverse(o=>{if(!o.isMesh)return;const m0=o.material,cl=m=>{const c=m.clone();c.onBeforeCompile=m.onBeforeCompile;c.transparent=true;return c;};R.fm.push([o,m0,Array.isArray(m0)?m0.map(cl):cl(m0)]);});}
   const on=k>.01;R.roof.visible=k<.97;R.roof.position.y=.5+R.h+k*k*9;if(on!==R.fo){R.fo=on;R.fm.forEach(a=>a[0].material=on?a[2]:a[1]);}if(on)R.fm.forEach(a=>{const o=[].concat(a[1]);[].concat(a[2]).forEach((m,i)=>{m.opacity=1-k;m.envMapIntensity=o[i].envMapIntensity;m.emissiveIntensity=o[i].emissiveIntensity;});});}
+/* อาคารที่ปิดอยู่ วาดเป็นชิ้นเดียวต่อวัสดุ พอเปิดหลังคาหรือประตูค่อยกลับไปใช้ชิ้นแยก */
+halls.forEach(R=>{const l=[],pick=o=>{if(o.isMesh&&!Array.isArray(o.material)&&o.geometry.index&&o.geometry.userData.big!=null&&o.castShadow)l.push(o);};R.g.updateMatrixWorld(true);[R.roof].concat(R.walls).forEach(g=>g.traverse(pick));R.parts=l;R.solid=O.fuse(l,R.g);R.solid.forEach(m=>m.visible=false);R.rest=false;});
+function rest(R,on){if(on===R.rest)return;R.rest=on;R.solid.forEach(m=>m.visible=on);R.parts.forEach(m=>m.visible=!on);}
 function openings(dt){
-  const fr=follow>=0?gods[follow].room:null,near=orbit.d<150;
+  const fr=follow>=0?gods[follow].room:null,near=orbit.d<150&&view!=='shot';/* ชมวิว: หลังคาปิดไว้ */
   /* ขอบหน้าของห้องที่ดูอยู่ ต้องไม่ถูกอาคารหน้าบัง */
   if(focus)foot.set(0,.6,focus.o.d/2).applyMatrix4(focus.g.matrixWorld);
   halls.forEach(R=>{
@@ -191,23 +235,31 @@ function openings(dt){
     cvw.copy(camera.position).applyMatrix4(R.inv);const n=[[0,1,R.o.d],[1,0,R.o.w],[0,-1,R.o.d],[-1,0,R.o.w]];
     R.walls.forEach((w,s)=>{const face=(cvw.x*n[s][0]+cvw.z*n[s][1])>n[s][2]/2+1,ws=want&&(face||oc)?(R.o.id==='tea'?.2:.1):1;if(Math.abs(w.scale.y-ws)>.002){w.scale.y+=(ws-w.scale.y)*Math.min(1,dt*5);}else w.scale.y=ws;});
     if(R.leaves.length){let op=R===focus||oc||O.life.open.has(R)?1:0;if(!op)for(const p of gods){if(Math.abs(p.root.position.x-R.g.position.x)+Math.abs(p.root.position.z-R.g.position.z)>30)continue;tv.copy(p.root.position).applyMatrix4(R.inv);if(Math.abs(tv.x)<3&&Math.abs(tv.z-R.o.d/2)<4.2){op=1;break;}}R.doorK+=(op-R.doorK)*Math.min(1,dt*5);R.leaves.forEach(l=>l.rotation.y=l.userData.k*R.doorK*-1.75);}
-    R.int.visible=R.k>.02||R.doorK>.05;
+    R.int.visible=R.k>.02||R.doorK>.05;rest(R,R.k===0&&R.doorK<.01&&R.walls.every(w=>w.scale.y===1));
   });
 }
 
 /* ================= วนภาพ ================= */
+/* ย้ายป้ายด้วย transform เบราว์เซอร์ไม่ต้องจัดหน้าใหม่ทุกภาพ */
+O.put=(e,x,y)=>{e.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-100%)';};
 const tags=CAST.map(c=>{const d=document.createElement('div');d.className='pl-tag';$('tags').appendChild(d);return d;});
 function resize(){O.vw=Math.max(1,O.root.clientWidth);O.vh=Math.max(1,O.root.clientHeight);renderer.setSize(O.vw,O.vh,false);camera.aspect=asp();camera.updateProjectionMatrix();arrange();}
-O.resized=()=>{resize();if(view==='all')goal=null,Object.assign(orbit,mode==='stage'?STAGE():Object.assign(ALL(),{az:orbit.az}));};
-const clock=new THREE.Clock();let t=0,fc=0,slow=0,ct=0;
+O.resized=()=>{renderer.setPixelRatio(dpr());resize();if(view==='all')goal=null,Object.assign(orbit,mode==='stage'?STAGE():Object.assign(ALL(),{az:orbit.az}));};
+const clock=new THREE.Clock();let t=0,fc=0,slow=0,ct=0,was=0,vain=0;
+/* ต่ำกว่าราว 42 ภาพต่อวินาที: ลดความละเอียดทีละขั้น · ลดแล้วไม่ช่วย 2 ครั้ง (เช่นจอ 30 Hz) คืนภาพคมเหมือนเดิม */
+function tune(){if(vain>1)return;if(was){if(slow>was*.92)vain++;else vain=0;was=0;if(vain>1){cut=1;renderer.setPixelRatio(dpr());return resize();}}
+  if(slow>.024&&dpr()>(O.tv?.7:.8)){was=slow;cut*=.82;renderer.setPixelRatio(dpr());resize();}}
 function frame(){
   const raw=clock.getDelta(),dt=Math.min(raw,.05);t+=dt;fc++;O.uT.value=reduce?0:t;const now=reduce?1:t;
   /* เครื่องช้า: ลดความละเอียดเองทีละขั้น */
-  slow=slow*.95+raw*.05;if(fc>90&&slow>.042&&DPR>1&&fc%60===0){DPR=Math.max(1,DPR-.35);renderer.setPixelRatio(DPR);resize();}
+  if(raw<.5)slow=slow*.95+raw*.05;if(fc>120&&fc%90===0)tune();
   if(view==='folk'&&goal&&O.life.sel){const q=O.life.sel;goal.t.set(q.hx,q.pos.y+1.6,q.hz);}
   if(follow>=0&&goal){const q=gods[follow];goal.t.copy(q.root.position);goal.t.y+=2.6;}
-  if(goal){const k=1-Math.pow(.012,dt);orbit.t.lerp(goal.t,follow>=0||view==='folk'?Math.min(1,k*2.2):k);['az','el','d'].forEach(n=>orbit[n]+=(goal[n]-orbit[n])*k);if(follow<0&&view!=='folk'&&Math.abs(goal.d-orbit.d)<.05&&orbit.t.distanceTo(goal.t)<.05)goal=null;}
-  if(spin)orbit.az+=dt*.055;
+  if(goal){goal.r=Math.min(1,goal.r+dt*1.6);const k=(1-Math.pow(.012,dt))*goal.r;orbit.t.lerp(goal.t,follow>=0||view==='folk'?Math.min(1,k*2.2):k);['az','el','d'].forEach(n=>orbit[n]+=(goal[n]-orbit[n])*k);if(follow<0&&view!=='folk'&&Math.abs(goal.d-orbit.d)<.05&&orbit.t.distanceTo(goal.t)<.05)goal=null;}
+  {const r=Math.min(raw,.5);/* เวลาจริง ไม่ให้ช้าตามเครื่อง */if(O.tv){if(shot)stepShot(r);}else autoTour(r);}
+  /* จออื่น: ในห้องกล้องเลื่อนช้า ๆ ไม่นิ่งค้าง */
+  if(spin&&!shot)orbit.az+=dt*.055*Math.min(1,goal&&goal.r!=null?goal.r:1);else if(O.tv&&view==='room'&&!goal)orbit.az+=dt*.02;
+  {const f=orbit.d<230;if(f!==fine&&mode==='palace'){fine=f;O.detail(f);}else if(mode==='stage'&&!fine){fine=true;O.detail(true);}}
   const ce=Math.cos(orbit.el);camera.position.set(orbit.t.x+Math.sin(orbit.az)*ce*orbit.d,orbit.t.y+Math.sin(orbit.el)*orbit.d,orbit.t.z+Math.cos(orbit.az)*ce*orbit.d);camera.near=Math.max(.5,orbit.d*.02);camera.updateProjectionMatrix();camera.lookAt(orbit.t);camera.updateMatrixWorld();
   /* เลื่อนภาพขึ้นเล็กน้อย เพราะแถบล่างบัง */
   const off=(mode==='stage'&&sel<0?.03:!$('card').hidden&&nar()?.15:.085)*O.vh;camera.setViewOffset(O.vw,O.vh,0,off,O.vw,O.vh);
@@ -219,21 +271,26 @@ function frame(){
     const L=focus||(follow>=0?gods[follow].room:null);if(L){lamp.position.copy(loc(L,0,6.4,1));lamp.intensity+=((.35+O.sky.n*1.9)-lamp.intensity)*.1;}else lamp.intensity*=.9;
     /* เงาคมขึ้นเมื่อซูมใกล้ */
     const S=Math.max(26,Math.min(205,orbit.d*(nar()?.55:.62))),sc=WL.sun.shadow.camera;if(Math.abs(sc.right-S)>S*.06){sc.left=-S;sc.right=S;sc.top=S;sc.bottom=-S;sc.near=10;sc.far=520;sc.updateProjectionMatrix();}
-    const g=S/60;WL.sun.target.position.set(Math.round(orbit.t.x/g)*g,0,Math.round(orbit.t.z/g)*g);WL.sun.position.copy(WL.sun.target.position).add(WL.dir.clone().multiplyScalar(270));if(fc%(orbit.d>150?6:2)===0||fc<4)renderer.shadowMap.needsUpdate=true;
+    const g=S/60;WL.sun.target.position.set(Math.round(orbit.t.x/g)*g,0,Math.round(orbit.t.z/g)*g);WL.sun.position.copy(WL.sun.target.position).add(WL.dir.clone().multiplyScalar(270));if(fc%(orbit.d>150?15:3)===0||fc<4)renderer.shadowMap.needsUpdate=true;
   }else show.forEach((p,i)=>{p.grp.visible=sel<0||sel===i;if(p.grp.visible)pose(p,now);if(sel===i&&spin)p.grp.rotation.y+=dt*.5;});
   ct+=dt;if(ct>.5&&!$('card').hidden&&mode==='palace'){ct=0;if(view==='spot'&&at)$('c-w').textContent=at.t();else if(view==='room'&&focus){$('c-w').textContent=O.work.item(focus.info.id).t();const who=gods.filter(p=>p.at&&p.room===focus);$('c-s').textContent=who.length?'อยู่ข้างใน: '+who.map(p=>CAST[p.i].s+' ('+doing(p).say+')').join(', '):'ตอนนี้ยังไม่มีใครอยู่';}else if(sel>=0)$('c-s').textContent=status(gods[sel]);else if(view==='folk'&&O.life.sel)$('c-w').textContent=O.life.card(O.life.sel).w;}
   if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').hidden=true;}
-  (mode==='stage'?show:gods).forEach((p,i)=>{const st=mode==='stage',v=(st?p.grp:p.root).position.clone();v.y+=st?-.9:(p.seatK*2.5+4.5+(p.i===0?.5:0)-(p.at&&p.at.act==='sleep'?2.4:0));const near=st?sel<0:orbit.d<125&&(!p.room||p.room.k>.6)&&camera.position.distanceTo(v)<110;v.project(camera);const on=near&&v.z<1&&Math.abs(v.x)<1.02&&Math.abs(v.y)<1.02;const e=tags[i];e.style.display=on?'':'none';if(on){e.style.left=(v.x+1)/2*O.vw+'px';e.style.top=(1-v.y)/2*O.vh+'px';const tx=CAST[i].s+(!st&&p.at&&p.room&&focus===p.room?' · '+doing(p).say:'');if(e.textContent!==tx)e.textContent=tx;}});
+  (mode==='stage'?show:gods).forEach((p,i)=>{const st=mode==='stage',v=(st?p.grp:p.root).position.clone();v.y+=st?-.9:(p.seatK*2.5+4.5+(p.i===0?.5:0)-(p.at&&p.at.act==='sleep'?2.4:0));const near=st?sel<0:orbit.d<125&&(!p.room||p.room.k>.6)&&camera.position.distanceTo(v)<110;v.project(camera);const on=near&&v.z<1&&Math.abs(v.x)<1.02&&Math.abs(v.y)<1.02;const e=tags[i];e.style.display=on?'':'none';if(on){O.put(e,(v.x+1)/2*O.vw,(1-v.y)/2*O.vh);const tx=CAST[i].s+(!st&&p.at&&p.room&&focus===p.room?' · '+doing(p).say:'');if(e.textContent!==tx)e.textContent=tx;}});
   O.work.tick(dt,now,{mode,d:orbit.d,focus,camera});
   renderer.render(mode==='stage'?stage:world,camera);
   if(!stop)raf=requestAnimationFrame(frame);
 }
 let stop=false,raf=0;
-resize();{const X={world,byId,gods,WL,skyU,glowM,glows,cloudM,glow:glowT,toast,reduce};O.sky.build(X);O.life.build(X);}O.work.build({world,byId,gods,send,auto,yard:O.YARD,toast,glow:glowT,openRoom,openSpot,pick:()=>pickFor>=0,roomIndex:k=>ROOMS.findIndex(r=>r.id===k)});if(!O.tv)thumbs();resize();Object.assign(orbit,ALL());setSpin(spin);tab('work');press('home',true);
+/* อุ่นเครื่อง: ส่งของในห้องและหลังคาแบบโปร่งขึ้นการ์ดจอไว้ก่อน จะได้ไม่สะดุดตอนเปิดห้องครั้งแรก */
+function warm(){const rt=new THREE.WebGLRenderTarget(32,32,{encoding:THREE.sRGBEncoding}),v=eye(ALL());camera.position.copy(v);camera.lookAt(ALL().t);camera.updateMatrixWorld();
+  halls.forEach(R=>{R.int.visible=true;fade(R,.5);});renderer.setRenderTarget(rt);renderer.render(world,camera);halls.forEach(R=>{fade(R,0);R.int.visible=false;rest(R,true);});renderer.render(world,camera);renderer.setRenderTarget(null);rt.dispose();}
+resize();{const X={world,byId,gods,WL,skyU,glowM,glows,cloudM,glow:glowT,toast,reduce};O.sky.build(X);O.life.build(X);}O.work.build({world,byId,gods,send,auto,yard:O.YARD,toast,glow:glowT,openRoom,openSpot,pick:()=>pickFor>=0,roomIndex:k=>ROOMS.findIndex(r=>r.id===k)});if(!O.tv)thumbs();resize();Object.assign(orbit,ALL());warm();setSpin(spin);tab('work');press('home',true);
 if(document.fonts&&document.fonts.load)document.fonts.load('72px "VP Brush"','太和中保文渊阁坤宁宫御膳房武备院如意馆药千秋亭午门神乾清殿').then(()=>O.plaques.forEach(f=>f())).catch(()=>{});
 frame();
 return{home,spin:()=>setSpin(!reduce),
-  pause(on){cancelAnimationFrame(raf);stop=on;if(!on){clock.getDelta();frame();}},gods,halls,goRoom,openRoom,rooms:ROOMS,
+  pause(on){cancelAnimationFrame(raf);stop=on;if(!on){clock.getDelta();frame();}},gods,halls,goRoom,openRoom,scenic,visit,shots,nextShot,touring:()=>!!shot,blocked,clearView,force(i){bag.push(shots[i]);return scenic();},shotEye:(s,k)=>eye(mix(s.a,s.b,k)),rooms:ROOMS,
+  /* ดูจากมุมที่กำหนด (ใช้ตรวจภาพ) */
+  look(v){endShot();goal=null;spin=false;view='shot';focus=null;Object.assign(orbit,{t:v.t.clone(),az:v.az,el:v.el,d:v.d});},
   /* เดินฉากล่วงหน้าโดยไม่วาด (ใช้ทดสอบว่าเทพเดินถึงทุกห้อง) */
   skip(sec){for(let i=0;i<sec*20;i++){t+=.05;gods.forEach(p=>stepGod(p,.05,t));O.life.tick(.05,t);O.work.tick(.05,t,{mode,d:orbit.d,focus,camera});}},
   destroy(){stop=true;cancelAnimationFrame(raf);const seen=new Set(),free=m=>{if(!m||seen.has(m))return;seen.add(m);for(const k in m)if(m[k]&&m[k].isTexture)m[k].dispose();m.dispose();};

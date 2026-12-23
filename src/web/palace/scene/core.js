@@ -97,9 +97,12 @@ const M={
 T.water.repeat.set(1,1);
 
 /* ---------- ตัวรวมชิ้นงาน ---------- */
-const obj=new THREE.Object3D(),v3=new THREE.Vector3();
+const obj=new THREE.Object3D(),v3=new THREE.Vector3(),v4=new THREE.Vector3();
+/* ชิ้นเล็กกว่านี้ไม่ทอดเงา และไม่วาดตอนมองจากไกล */
+const FINE=.4;O.parts=[];
 class Part{
-  constructor(){this.b=new Map();}
+  /* plain = ตัวอาคารและกำแพง: ขอบมนเล็กจนมองไม่เห็น ใช้กล่องเรียบ (เบากว่า 9 เท่า) */
+  constructor(plain){this.b=new Map();this.plain=plain;}
   add(geo,mat,color,x,y,z,rx,ry,rz,sx,sy,sz,ao){
     obj.position.set(x||0,y||0,z||0);obj.rotation.set(rx||0,ry||0,rz||0);obj.scale.set(sx||1,sy||sx||1,sz||sx||1);obj.updateMatrix();
     return this.addM(geo,mat,color,obj.matrix,ao);
@@ -109,7 +112,7 @@ class Part{
   addM(geo,mat,color,mtx,ao){
     if(this.base)mtx=this.base.clone().multiply(mtx);
     const g=geo.clone();g.applyMatrix4(mtx);const n=g.attributes.position.count,p=g.attributes.position,c=new Float32Array(n*3);
-    g.computeBoundingBox();const y0=g.boundingBox.min.y,yh=Math.max(.001,g.boundingBox.max.y-y0);
+    g.computeBoundingBox();g.r=g.boundingBox.getSize(v4).length()/2;const y0=g.boundingBox.min.y,yh=Math.max(.001,g.boundingBox.max.y-y0);
     const k=ao!=null?ao:(mat==='solid'||mat==='matte'||mat==='gloss')?.2:0;
     for(let i=0;i<n;i++){const C=typeof color==='function'?color(v3.fromBufferAttribute(p,i)):col(color==null?0xffffff:color);const f=1-k*(1-Math.min(1,(p.getY(i)-y0)/yh*1.4));c[i*3]=C.r*f;c[i*3+1]=C.g*f;c[i*3+2]=C.b*f;}
     g.setAttribute('color',new THREE.BufferAttribute(c,3));
@@ -117,18 +120,20 @@ class Part{
   }
   build(parent,o){
     o=o||{};const out=[];
+    if(o.tile){/* แบ่งเป็นช่วงตามแกนยาว จะได้ไม่วาดส่วนที่อยู่นอกจอ */const all=this.b;[...Array(o.tile.n)].forEach((_,i)=>{const b=new Map();all.forEach((l,mat)=>{const q=l.filter(g=>{const z=(g.boundingBox.min.z+g.boundingBox.max.z)/2;return Math.max(0,Math.min(o.tile.n-1,Math.floor((z-o.tile.z0)/o.tile.size)))===i;});if(q.length)b.set(mat,q);});this.b=b;out.push(...this.build(parent,Object.assign({},o,{tile:null})));});this.b=new Map();return out;}
     this.b.forEach((list,mat)=>{
+      list.sort((p,q)=>(q.r>=FINE)-(p.r>=FINE));let big=0,most=0;
       let n=0,m=0;list.forEach(g=>{n+=g.attributes.position.count;m+=g.index?g.index.count:g.attributes.position.count;});
       const P=new Float32Array(n*3),N=new Float32Array(n*3),U=new Float32Array(n*2),C=new Float32Array(n*3),I=new Uint32Array(m);let a=0,b=0;
       list.forEach(g=>{const c=g.attributes.position.count;P.set(g.attributes.position.array,a*3);N.set(g.attributes.normal.array,a*3);if(g.attributes.uv)U.set(g.attributes.uv.array,a*2);C.set(g.attributes.color.array,a*3);
-        if(g.index)for(let i=0;i<g.index.count;i++)I[b++]=g.index.getX(i)+a;else for(let i=0;i<c;i++)I[b++]=i+a;a+=c;});
-      const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(P,3));G.setAttribute('normal',new THREE.BufferAttribute(N,3));G.setAttribute('uv',new THREE.BufferAttribute(U,2));G.setAttribute('color',new THREE.BufferAttribute(C,3));G.setIndex(new THREE.BufferAttribute(I,1));
+        if(g.index)for(let i=0;i<g.index.count;i++)I[b++]=g.index.getX(i)+a;else for(let i=0;i<c;i++)I[b++]=i+a;a+=c;if(g.r>=FINE)big=b;most=Math.max(most,g.r);});
+      const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(P,3));G.setAttribute('normal',new THREE.BufferAttribute(N,3));G.setAttribute('uv',new THREE.BufferAttribute(U,2));G.setAttribute('color',new THREE.BufferAttribute(C,3));G.setIndex(new THREE.BufferAttribute(I,1));G.userData={big,tiny:most<1.6};O.parts.push(G);
       const me=new THREE.Mesh(G,typeof mat==='string'?M[mat]:mat);me.castShadow=o.cast!==false&&mat!=='brick'&&mat!=='slab'&&mat!=='grass'&&mat!=='floor';me.receiveShadow=o.receive!==false;parent.add(me);out.push(me);
     });
     this.b.clear();return out;
   }
   /* ทางลัดรูปทรง */
-  box(w,h,d,mat,c,x,y,z,ry,r,rx,rz){return this.add(rbox(w,h,d,r==null?.06:r),mat,c,x,y,z,rx||0,ry||0,rz||0);}
+  box(w,h,d,mat,c,x,y,z,ry,r,rx,rz){if(r==null)r=.06;return this.add(rbox(w,h,d,this.plain&&r<=.1?0:r),mat,c,x,y,z,rx||0,ry||0,rz||0);}
   cyl(rt,rb,h,mat,c,x,y,z,seg,rx,ry,rz){return this.add(new THREE.CylinderGeometry(rt,rb,h,seg||14),mat,c,x,y,z,rx,ry,rz);}
   ball(r,mat,c,x,y,z,sx,sy,sz,seg){return this.add(new THREE.SphereGeometry(r,seg||14,Math.ceil((seg||14)*.7)),mat,c,x,y,z,0,0,0,sx,sy,sz);}
   lathe(pts,mat,c,x,y,z,s,seg){return this.add(new THREE.LatheGeometry(pts.map(p=>new THREE.Vector2(p[0],p[1])),seg||20),mat,c,x,y,z,0,0,0,s||1);}
@@ -224,5 +229,21 @@ function gable(part,o){
   });
   ridgeLine(part,m,hw*2-.6,h,.27,c,0xd98f1c);
 }
-Object.assign(O,{V,col,rnd,tex,T,M,Part,rbox,uvs,plane,roof,gable,GOLDT});
+/* รวมหลายชิ้นที่วัสดุเดียวกันเป็นชิ้นเดียว (ใช้ตอนอาคารปิดอยู่) */
+function fuse(list,root){
+  const inv=root.matrixWorld.clone().invert(),by=new Map(),out=[];
+  list.forEach(o=>{if(!by.has(o.material))by.set(o.material,[]);by.get(o.material).push(o);});
+  by.forEach((l,mat)=>{
+    let n=0,m=0;l.forEach(o=>{n+=o.geometry.attributes.position.count;m+=o.geometry.index.count;});
+    const A={position:3,normal:3,uv:2,color:3},G=new THREE.BufferGeometry(),I=new Uint32Array(m),D={};for(const k in A)D[k]=new Float32Array(n*A[k]);
+    let a=0;const base=l.map(o=>{const g=o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld)),r=a;for(const k in A)D[k].set(g.attributes[k].array,a*A[k]);a+=g.attributes.position.count;return r;});
+    let b=0,big=0;[0,1].forEach(fine=>{l.forEach((o,i)=>{const ix=o.geometry.index.array,k=o.geometry.userData.big;for(let j=fine?k:0;j<(fine?ix.length:k);j++)I[b++]=ix[j]+base[i];});if(!fine)big=b;});
+    for(const k in A)G.setAttribute(k,new THREE.BufferAttribute(D[k],A[k]));G.setIndex(new THREE.BufferAttribute(I,1));G.userData.big=big;O.parts.push(G);
+    const me=new THREE.Mesh(G,mat);me.castShadow=l.some(o=>o.castShadow);me.receiveShadow=true;root.add(me);out.push(me);
+  });
+  return out;
+}
+/* รายละเอียดเล็ก ๆ: เปิดหรือปิดทั้งฉาก · tiny = ไม่เอาตัวละครและของชิ้นเล็กเลย (เงาตอนมองไกล) */
+O.detail=(on,tiny)=>O.parts.forEach(G=>G.setDrawRange(0,on?Infinity:tiny&&G.userData.tiny?0:G.userData.big));
+Object.assign(O,{fuse,V,col,rnd,tex,T,M,Part,rbox,uvs,plane,roof,gable,GOLDT});
 }

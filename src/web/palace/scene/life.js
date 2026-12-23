@@ -197,7 +197,7 @@ function nudge(){t0=key();folk.forEach(p=>{const k=plan(p.r).split(' ');if(!p.st
 function tick(dt,t,v){if(key()!==t0)nudge();open.clear();folk.forEach(p=>{if(!X.reduce)step(p,dt);const w=p.bow>0?p.face:p.ry;let d=w-p.rot;p.rot+=Math.atan2(sin(d),cos(d))*Math.min(1,dt*8);pose(p,t);p.im.forEach(m=>m.instanceMatrix.needsUpdate=true);});
  [feet,umb,lan].forEach(m=>m.instanceMatrix.needsUpdate=true);glow.geometry.attributes.position.needsUpdate=true;nature(t);}
 const say=p=>p.bow>0?'หยุดคำนับเทพ':p.path?(p.go?'กำลังไป'+p.go.say:'กำลังกลับที่พัก'):p.st?p.st.say:'พักอยู่ข้างใน';
-O.life={build,tick,reset,nudge,god,open,folk,ST,get sel(){return sel;},set sel(p){sel=p;},
+O.life={get boat(){return boat;},build,tick,reset,nudge,god,open,folk,ST,get sel(){return sel;},set sel(p){sel=p;},
  hit(ray,h,cam,d){let best=null,bd=1e9;folk.forEach(p=>{if(!p.vis)return;if(ray.intersectSphere(new THREE.Sphere(V(p.hx,p.pos.y+1.1,p.hz),1.15*Math.max(1,d/90)),h)){const q=h.distanceTo(cam);if(q<bd){bd=q;best=p;}}});return best;},
  card(p){const R=ROLE[p.r];return{n:R.n,h:R.h,w:say(p),d:R.d,s:'เวลาในวัง: '+O.sky.phaseName(),a:[]};}};
 }
