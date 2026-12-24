@@ -59,6 +59,7 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 .fa-step:focus-visible { outline: none; box-shadow: var(--focus); }
+.fa-step:disabled { opacity: 0.5; }
 .fa-step.is-current { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 650; }
 .fa-step-n {
   display: inline-grid; place-items: center;

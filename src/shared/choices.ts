@@ -18,6 +18,13 @@ export const MAX_CHOICE_LENGTH = 60;
 type MaybeChoice = { choice?: ChoiceConfig };
 export const isPhotoStep = (s: MaybeChoice): boolean => !s.choice;
 
+/**
+ * The first required tick step still without a tick: nothing after it can be opened (-1 = none).
+ */
+export function choiceGate(steps: (MaybeChoice & { id: string; required: boolean })[], slots: Record<string, { values?: string[] } | undefined>): number {
+  return steps.findIndex((s) => s.choice && s.required && !slots[s.id]?.values?.length);
+}
+
 /** Trimmed, without empty or repeated names. */
 export function cleanOptions(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];

@@ -79,8 +79,18 @@ describe('tick step in the field app', () => {
     await engine.next('platform');
     expect(engine.getState().stepIndex).toBe(0); // required: cannot be passed empty
     engine.goTo(1);
+    expect(engine.getState().stepIndex).toBe(0); // nor jumped over from the step bar
+    engine.goTo(2);
+    expect(engine.getState().stepIndex).toBe(0);
+    await engine.choose('platform', ['Shopee']);
+    engine.goTo(1);
+    expect(engine.getState().stepIndex).toBe(1);
     await engine.accept('front', shot(), 'camera');
     await settle();
+    expect(engine.canFinish()).toBe(true);
+    engine.goTo(0);
+    await engine.choose('platform', []);
+    engine.goTo(2);
     expect(engine.getState().stepIndex).toBe(0);
     expect(engine.doneBlocker()).toBe('missing');
     await engine.choose('platform', ['Shopee']);

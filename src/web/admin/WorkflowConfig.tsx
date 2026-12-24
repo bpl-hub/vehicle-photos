@@ -311,7 +311,7 @@ export function WorkflowConfig() {
               className="btn"
               onClick={() =>
                 setSteps((s) => [
-                  { id: `step_${Math.random().toString(36).slice(2, 8)}`, required: true, allowUpload: false, ocr: false, choice: { options: [''], multi: true }, labels: { th: 'แพลตฟอร์ม', en: 'Platform' } },
+                  { id: `step_${Math.random().toString(36).slice(2, 8)}`, required: true, allowUpload: false, ocr: false, choice: { options: [''], multi: false }, labels: { th: 'แพลตฟอร์ม', en: 'Platform' } },
                   ...s,
                 ])
               }

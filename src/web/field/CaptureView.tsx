@@ -1,5 +1,5 @@
 import type { Slot, SlotStatus } from './engine';
-import { toggleValue, type ChoiceConfig } from '../../shared/choices';
+import { choiceGate, toggleValue, type ChoiceConfig } from '../../shared/choices';
 import { Scene, Seal, ShrineTag } from '../shared/Wuhou';
 
 export interface ViewStep {
@@ -95,6 +95,8 @@ export function CaptureView(p: CaptureViewProps) {
   const { t, steps, stepIndex, slots } = p;
   const review = stepIndex >= steps.length;
   const step = steps[stepIndex];
+  // Steps after a required tick step stay closed until something is ticked.
+  const gate = p.preview ? -1 : choiceGate(steps, slots);
   const slot = step ? slots[step.id] : undefined;
   const counts = Object.values(slots).reduce(
     (acc, s) => {
@@ -142,7 +144,7 @@ export function CaptureView(p: CaptureViewProps) {
               className={`fa-step ${i === stepIndex ? 'is-current' : ''} st-${st}`}
               aria-current={i === stepIndex ? 'step' : undefined}
               onClick={() => p.onSelectStep(i)}
-              disabled={p.finalize.status === 'pending'}
+              disabled={p.finalize.status === 'pending' || (gate >= 0 && i > gate)}
             >
               <span className="fa-step-n">{i + 1}</span>
               <span className="fa-step-label">{s.label}</span>

@@ -1,6 +1,6 @@
 import type { BeginImageRequest, BeginImageResponse, CompleteImageRequest, CompleteImageResponse, FinalizeResponse, ImageSource, WorkflowVersion } from '../../shared/types';
 import { stepImageEdge } from '../../shared/types';
-import { isPhotoStep, pickValues } from '../../shared/choices';
+import { choiceGate, isPhotoStep, pickValues } from '../../shared/choices';
 
 /**
  * CaptureEngine — the field app's round state machine and durable upload queue.
@@ -404,10 +404,11 @@ export class CaptureEngine {
     this.emit();
   }
 
-  /** Jump to any step (e.g. to retake) or to the review screen. */
+  /** Jump to any step (e.g. to retake) or to the review screen, but never past a required tick step without a tick. */
   goTo(stepIndex: number) {
     const max = this.state.workflow.steps.length;
-    const idx = Math.max(0, Math.min(max, stepIndex));
+    const gate = choiceGate(this.state.workflow.steps, this.state.slots);
+    const idx = Math.max(0, Math.min(gate < 0 ? max : gate, stepIndex));
     this.state = { ...this.state, stepIndex: idx };
     if (this.round) {
       this.round.stepIndex = idx;

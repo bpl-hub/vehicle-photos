@@ -185,7 +185,7 @@ export function validateSteps(steps: unknown, languages: string[]): WorkflowStep
       const options = cleanOptions(raw.choice.options);
       if (options.length === 0) throw badRequest('ขั้นตอนติ๊กเลือกต้องมีตัวเลือกอย่างน้อย 1 ข้อ');
       if (options.length > MAX_CHOICE_OPTIONS) throw badRequest(`ใส่ตัวเลือกได้สูงสุด ${MAX_CHOICE_OPTIONS} ข้อ`);
-      out.push({ id, required: Boolean(raw.required), allowUpload: false, ocr: false, choice: { options, multi: raw.choice.multi !== false }, labels });
+      out.push({ id, required: Boolean(raw.required), allowUpload: false, ocr: false, choice: { options, multi: raw.choice.multi === true }, labels });
       continue;
     }
     const ocrKind = OCR_KINDS.includes(raw.ocrKind) ? raw.ocrKind : 'plate';
