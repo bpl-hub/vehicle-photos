@@ -115,9 +115,9 @@ async function readSetting<T>(env: Env, key: string): Promise<T | null> {
  * Follow-up work of the last 30 days, without hidden or removed sets. Reads every set of those
  * days, so one answer is kept 10 minutes in `settings` and shared by all screens.
  */
-export async function palaceBacklog(env: Env, now = Date.now()): Promise<PalaceBacklog> {
+export async function palaceBacklog(env: Env, now = Date.now(), maxAgeMs = BACKLOG_CACHE_MS): Promise<PalaceBacklog> {
   const kept = await readSetting<PalaceBacklog>(env, 'palace_backlog');
-  if (kept && kept.at <= now && now - kept.at < BACKLOG_CACHE_MS) return kept;
+  if (kept && kept.at <= now && now - kept.at < maxAgeMs) return kept;
 
   const { results: profiles } = await env.DB.prepare(
     `SELECT w.id, w.work_status_enabled AS work, w.match_check_enabled AS match,

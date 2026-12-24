@@ -8,6 +8,7 @@ import { ApiError, badRequest, clientIp, forbidden, notFound, readJson, str } fr
 import { getCurrentWorkflow, getLanguages, getProfileFieldSettings, getScanPresets, getSettings, getTranslationOverrides, listSwitchableProfiles } from '../services/config';
 import { mergeProfileSettings } from '../../shared/types';
 import { beginImage, completeImage, finalizeRound, roundState } from '../services/rounds';
+import { sendToCity } from '../services/city';
 import { MAX_CACHE_OBJECT_BYTES, putCache } from '../services/cache';
 import { isDemo } from '../drive';
 import { processJobs } from '../services/maintenance';
@@ -178,6 +179,14 @@ field.put('/images/:id/cache/:kind', async (c) => {
 field.post('/rounds/:id/finalize', async (c) => {
   const { idempotencyKey } = await readJson<{ idempotencyKey: string }>(c);
   const res = await finalizeRound(c.env, c.get('user'), c.req.param('id'), str(idempotencyKey, 'idempotencyKey', { max: 64 }));
+  // New totals for the city, after the response is sent: the phone never waits for it.
+  if (!res.alreadyFinalized) {
+    try {
+      c.executionCtx.waitUntil(sendToCity(c.env, { backlog: false }));
+    } catch {
+      /* no execution context (tests) */
+    }
+  }
   return c.json(res);
 });
 

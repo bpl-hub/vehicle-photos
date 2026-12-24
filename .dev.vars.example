@@ -11,3 +11,6 @@ GOOGLE_VISION_API_KEY=
 AIFORTHAI_API_KEY=
 # Optional; defaults to the request origin
 PUBLIC_BASE_URL=http://localhost:5173
+# Optional: send totals to "เมืองงาน BPL"
+CITY_URL=
+CITY_KEY=

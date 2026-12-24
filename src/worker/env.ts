@@ -37,6 +37,9 @@ export interface Env {
    * Setting it means the owner accepts those terms; without it no weather is asked or shown.
    */
   MET_CONTACT?: string;
+  /** Optional: address of "เมืองงาน BPL" and its key for this system. Both set = totals are sent there. */
+  CITY_URL?: string;
+  CITY_KEY?: string;
   /** PBKDF2 iterations for new password hashes (Workers cap: 100000). */
   PASSWORD_ITERATIONS?: string;
 }
