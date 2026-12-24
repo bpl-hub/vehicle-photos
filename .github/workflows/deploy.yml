@@ -62,6 +62,9 @@ jobs:
           TELEGRAM_BOT_KEY: ${{ secrets.TELEGRAM_BOT_KEY }}
           # Optional weather in วังจิ๋ว: contact (web page or email) sent to MET Norway, as their terms ask.
           MET_CONTACT: ${{ secrets.MET_CONTACT }}
+          # Optional: send totals to "เมืองงาน BPL" (address and this system's key).
+          CITY_URL: ${{ secrets.CITY_URL }}
+          CITY_KEY: ${{ secrets.CITY_KEY }}
         run: |
           existing=$(npx wrangler secret list 2>/dev/null || echo "[]")
           url="${{ steps.deploy.outputs.url }}"
@@ -78,7 +81,7 @@ jobs:
             printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | npx wrangler secret put CF_ACCOUNT_ID > /dev/null
             echo "Set CF_ACCOUNT_ID"
           fi
-          for name in SETUP_TOKEN GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_VISION_API_KEY AIFORTHAI_API_KEY CF_ANALYTICS_KEY TELEGRAM_BOT_KEY MET_CONTACT; do
+          for name in SETUP_TOKEN GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_VISION_API_KEY AIFORTHAI_API_KEY CF_ANALYTICS_KEY TELEGRAM_BOT_KEY MET_CONTACT CITY_URL CITY_KEY; do
             value="${!name}"
             if [ -n "$value" ]; then
               printf '%s' "$value" | npx wrangler secret put "$name" > /dev/null

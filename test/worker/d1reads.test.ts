@@ -1,10 +1,11 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Client, loggedIn, putToDrive, rid, testEnv } from './helpers';
 import { meteredEnv } from './d1meter';
 import { getCurrentWorkflow, getSettings, saveSettings } from '../../src/worker/services/config';
 import { cleanupExpired, markAbandoned, processJobs, releaseWaitingQuota } from '../../src/worker/services/maintenance';
 import { claimDueJobs } from '../../src/worker/services/jobs';
 import { checkAlerts } from '../../src/worker/services/alerts';
+import { sendToCity } from '../../src/worker/services/city';
 import { bangkokDate } from '../../src/shared/time';
 import type { AppSettings } from '../../src/shared/types';
 
@@ -100,6 +101,26 @@ describe('D1 rows read stay small on hot paths (free plan: 5M/day)', () => {
     await markAbandoned(m.env, 24);
     await processJobs(m.env, 10);
     expect(m.meter.read, m.top()).toBeLessThanOrEqual(30);
+  });
+
+  it('totals for the city: cheap per set, the 30-day part is counted only once an hour', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ ok: true }));
+    const cityEnv = (m: ReturnType<typeof meteredEnv>) => ({ ...m.env, CITY_URL: 'https://city.example', CITY_KEY: 'k'.repeat(64) });
+    try {
+      const now = Date.now();
+      const perSet = meteredEnv();
+      await sendToCity(cityEnv(perSet), { backlog: false }, now);
+      expect(perSet.meter.read, perSet.top()).toBeLessThanOrEqual(60);
+      const recount = meteredEnv();
+      await sendToCity(cityEnv(recount), { backlog: true }, now);
+      // The one part that grows with the sets of the last 30 days (see docs/QUOTAS.md).
+      expect(recount.meter.read, recount.top()).toBeLessThanOrEqual(2 * OLD_ROUNDS + 100);
+      const kept = meteredEnv();
+      await sendToCity(cityEnv(kept), { backlog: true }, now + 15 * 60_000);
+      expect(kept.meter.read, kept.top()).toBeLessThanOrEqual(60);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('cleanup of finished jobs reads only the expired ones', async () => {
