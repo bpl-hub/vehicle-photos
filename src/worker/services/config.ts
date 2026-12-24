@@ -2,6 +2,8 @@ import type { Env } from '../env';
 import { OCR_KINDS, STEP_IMAGE_EDGES, isParcelOnly } from '../../shared/types';
 import { OCR_PROVIDERS, DONE_SOUNDS, DEFAULT_SETTINGS, PROFILE_SETTING_KEYS, type ProfileFieldSettings, type ProfileSettingKey, type AppSettings, type Language, type WorkflowStep, type WorkflowVersion } from '../../shared/types';
 import { badRequest } from '../util';
+import { MAX_CHOICE_OPTIONS, cleanOptions, isPhotoStep } from '../../shared/choices';
+import { stepLabel } from '../../shared/i18n';
 import { sanitizePresets, sanitizeScan, type ScanRule } from '../../shared/scan';
 
 /** Saved scan rule sets ("ชุดกฎ", idea I): settings key 'scan_presets' = { name: rules[] }. */
@@ -103,12 +105,17 @@ export async function listProfiles(env: Env) {
        (SELECT v.steps FROM workflow_versions v WHERE v.workflow_id = w.id ORDER BY v.id DESC LIMIT 1) AS steps
      FROM workflows w WHERE w.archived_at IS NULL ORDER BY w.sort, w.created_at`,
   ).all<{ id: string; name: string; sort: number; work_status_enabled: number; match_check_enabled: number; user_count: number; current_version: number | null; steps: string | null }>();
-  return results.map(({ steps, work_status_enabled, match_check_enabled, ...p }) => ({
+  return results.map(({ steps: stepsJson, work_status_enabled, match_check_enabled, ...p }) => {
+    const steps = safeSteps(stepsJson);
+    return {
     ...p,
-    parcelOnly: isParcelOnly(safeSteps(steps)),
+    parcelOnly: isParcelOnly(steps),
+    /** Tick steps of the current version: the history column and its filter. */
+    choices: steps.flatMap((s) => (s.choice ? [{ label: stepLabel(s.labels, 'th', 'en'), options: s.choice.options }] : [])),
     workStatusEnabled: !!work_status_enabled,
     matchCheckEnabled: !!match_check_enabled,
-  }));
+    };
+  });
 }
 
 /** Profiles an admin can switch to in the field app: id, name and step count (idea K). Profiles with no steps yet are left out. */
@@ -174,6 +181,13 @@ export function validateSteps(steps: unknown, languages: string[]): WorkflowStep
       if (typeof label === 'string' && label.trim()) labels[lang] = label.trim().slice(0, 60);
     }
     if (!languages.some((l) => labels[l])) throw badRequest(`Step ${id} needs a label.`);
+    if (raw.choice && typeof raw.choice === 'object') {
+      const options = cleanOptions(raw.choice.options);
+      if (options.length === 0) throw badRequest('ขั้นตอนติ๊กเลือกต้องมีตัวเลือกอย่างน้อย 1 ข้อ');
+      if (options.length > MAX_CHOICE_OPTIONS) throw badRequest(`ใส่ตัวเลือกได้สูงสุด ${MAX_CHOICE_OPTIONS} ข้อ`);
+      out.push({ id, required: Boolean(raw.required), allowUpload: false, ocr: false, choice: { options, multi: raw.choice.multi === true }, labels });
+      continue;
+    }
     const ocrKind = OCR_KINDS.includes(raw.ocrKind) ? raw.ocrKind : 'plate';
     // Live scanning is an option of parcel-label steps only; kept (even when off) so settings survive a toggle.
     const scan = raw.ocr && ocrKind === 'parcel' && raw.scan && typeof raw.scan === 'object' ? sanitizeScan(raw.scan) : null;
@@ -184,7 +198,7 @@ export function validateSteps(steps: unknown, languages: string[]): WorkflowStep
       ...(scan ? { scan } : {}),
       labels });
   }
-  if (!out.some((s) => s.required)) throw badRequest('At least one step must be required.');
+  if (!out.some((s) => s.required && isPhotoStep(s))) throw badRequest('ต้องมีขั้นตอนถ่ายรูปที่บังคับอย่างน้อย 1 ขั้นตอน');
   return out;
 }
 

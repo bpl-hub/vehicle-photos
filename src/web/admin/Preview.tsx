@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CaptureView } from '../field/CaptureView';
 import { makeTranslator, stepLabel } from '../../shared/i18n';
 import type { Language, WorkflowStep } from '../../shared/types';
+import { cleanOptions } from '../../shared/choices';
 import type { Slot } from '../field/engine';
 
 /** Live preview of the field interface using the draft (unsaved) configuration. */
@@ -26,7 +27,7 @@ export function FieldPreview({
   const [stepIndex, setStepIndex] = useState(welcome ? -1 : 0);
   const first = stepIndex < 0;
   const t = makeTranslator(overrides, lang, fallbackLanguage);
-  const viewSteps = steps.map((s) => ({ id: s.id, label: stepLabel(s.labels, lang, fallbackLanguage), required: s.required, allowUpload: s.allowUpload }));
+  const viewSteps = steps.map((s) => ({ id: s.id, label: stepLabel(s.labels, lang, fallbackLanguage), required: s.required, allowUpload: s.allowUpload, choice: s.choice && { ...s.choice, options: cleanOptions(s.choice.options) } }));
   const slots: Record<string, Slot> = {};
   steps.forEach((s, i) => {
     slots[s.id] = { status: i < Math.min(stepIndex, steps.length) ? (i === 0 ? 'uploaded' : 'uploading') : 'empty' };

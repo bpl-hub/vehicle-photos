@@ -63,7 +63,7 @@ export function App() {
   const load = useCallback(async () => {
     try {
       const override = readOverride();
-      const b = await api<Boot>('GET', `/api/field/bootstrap${override ? `?workflow=${encodeURIComponent(override)}` : ''}`);
+      const b = await api<Boot>('GET', `/api/field/bootstrap?choices=1${override ? `&workflow=${encodeURIComponent(override)}` : ''}`);
       // The server ignores a switch it does not allow (not an admin, profile archived): forget it.
       if (override && (!b.profiles || b.workflow.workflowId !== override)) writeOverride(null);
       setBoot(b);
@@ -247,7 +247,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   const [updateNote, setUpdateNote] = useState('');
   /** No set in progress and nothing still sending: reloading now loses nothing. */
   const idleRef = useRef(false);
-  idleRef.current = !s.clientRoundId && !photosInFlight && !locked;
+  idleRef.current = !s.clientRoundId && !Object.values(s.slots).some((x) => x.values?.length) && !photosInFlight && !locked;
   // When to take a new version by itself (home-screen apps on iPhone are rarely restarted, they
   // just come back from the background, so "reopen the app" alone never updated them):
   //  - when the app starts (it may have started from the offline copy because the network was slow),
@@ -348,7 +348,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
   }, [boot.settings.pinLockEnabled, boot.settings.pinLockMinutes, boot.user.hasPin]);
 
   const step = s.workflow.steps[s.stepIndex];
-  const onCaptureStep = !!step && s.finalize.status !== 'pending';
+  const onCaptureStep = !!step && !step.choice && s.finalize.status !== 'pending';
   // In-app camera unless this phone was switched to the phone's own camera app.
   const [cameraMode, setCameraMode] = useState<'app' | 'native'>(() => {
     try {
@@ -473,7 +473,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
       /* private mode */
     }
   }
-  const steps = s.workflow.steps.map((x) => ({ id: x.id, label: stepLabel(x.labels, lang, boot.settings.fallbackLanguage), required: x.required, allowUpload: x.allowUpload }));
+  const steps = s.workflow.steps.map((x) => ({ id: x.id, label: stepLabel(x.labels, lang, boot.settings.fallbackLanguage), required: x.required, allowUpload: x.allowUpload, choice: x.choice }));
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>, source: 'camera' | 'upload') {
     const file = e.target.files?.[0];
@@ -544,7 +544,7 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
         onTake={() => void takePhoto()}
         shutterBusy={shutterBusy}
         viewfinder={
-          cameraMode === 'app' && step
+          cameraMode === 'app' && step && !step.choice
             ? ({ controls, top }) => <Viewfinder camera={camera} guide={stepGuide(step)} t={t} flashKey={flashKey} controls={controls} top={top} />
             : undefined
         }
@@ -595,6 +595,8 @@ function Capture({ boot, reload, onSignedOut }: { boot: Boot; reload: () => Prom
         onNativeCamera={cameraMode === 'app' ? () => cameraInput.current?.click() : undefined}
         onUpload={() => fileInput.current?.click()}
         onSkip={(id) => void engine.skip(id)}
+        onChoose={(id, values) => void engine.choose(id, values)}
+        onNext={(id) => void engine.next(id)}
         onSelectStep={(i) => engine.goTo(i)}
         onRetry={(id) => engine.retry(id)}
         onDone={() => {

@@ -1,3 +1,4 @@
+import { isPhotoStep } from '../../shared/choices';
 import type { AuthUser, Env } from '../env';
 import { driveImageUrl, driveViewUrl, type AppSettings } from '../../shared/types';
 import { normalizePlate, plateDigits } from '../../shared/plate';
@@ -47,7 +48,7 @@ export async function setDetails(env: Env, user: AuthUser, id: string, settings:
     .bind(id)
     .all();
 
-  const steps = (workflow?.steps ?? []).map((s, index) => {
+  const steps = (workflow?.steps ?? []).filter(isPhotoStep).map((s, index) => {
     const imgs = images.filter((i) => i.step_id === s.id);
     return {
       id: s.id,

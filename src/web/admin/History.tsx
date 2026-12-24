@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../shared/api';
 import { formatBangkok, isValidTimeString } from '../../shared/time';
 import type { SavedFilter, SetListResponse, SetRow } from '../../shared/types';
@@ -11,6 +11,7 @@ import { ocrSourceLabel } from './OcrPage';
 import { photoBaseName, photoFileName, savePhotos } from './savephotos';
 import { RefreshButton } from '../shared/RefreshButton';
 import { WORK_STATUSES, WORK_STATUS_LABELS, WORK_STATUS_NONE_LABEL, isWorkStatus } from '../../shared/workstatus';
+import type { SetChoice } from '../../shared/choices';
 import { MATCH_CHECKS, MATCH_CHECK_LABELS, isMatchCheck } from '../../shared/matchcheck';
 
 type Dir = 'first' | 'next' | 'prev' | 'last';
@@ -37,10 +38,12 @@ export function History() {
   /** "สถานะงาน" filter: '' = all, 'none' = not set yet, or a status code. */
   const [workStatusFilter, setWorkStatusFilter] = useState('');
   const [matchCheckFilter, setMatchCheckFilter] = useState('');
-  const [profiles, setProfiles] = useState<{ id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean }[]>([]);
+  /** Tick-step filter (e.g. แพลตฟอร์ม): '' = all, or one option. */
+  const [choiceFilter, setChoiceFilter] = useState('');
+  const [profiles, setProfiles] = useState<{ id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean; choices?: { label: string; options: string[] }[] }[]>([]);
   const [operators, setOperators] = useState<{ id: string; display_name: string; username: string; workflow_id: string }[]>([]);
   useEffect(() => {
-    api<{ profiles: { id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
+    api<{ profiles: { id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean; choices?: { label: string; options: string[] }[] }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
     api<{ operators: any[] }>('GET', '/api/admin/operators').then((r) => setOperators(r.operators), () => undefined);
   }, []);
   /** Tick a new set of profiles; a chosen person outside them is cleared. */
@@ -114,6 +117,7 @@ export function History() {
       if (plateFilter) params.set('plate', plateFilter);
       if (workStatusFilter) params.set('workStatus', workStatusFilter);
       if (matchCheckFilter) params.set('matchCheck', matchCheckFilter);
+      if (choiceFilter) params.set('choice', choiceFilter);
       if (cursor) params.set('cursor', cursor);
       try {
         const res = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
@@ -135,7 +139,7 @@ export function History() {
         if (id === reqId.current) setLoading(false);
       }
     },
-    [pageSize, status, visibility, sort, range, startTime, endTime, q, timeError, workflowIds, operatorId, plateFilter, workStatusFilter, matchCheckFilter],
+    [pageSize, status, visibility, sort, range, startTime, endTime, q, timeError, workflowIds, operatorId, plateFilter, workStatusFilter, matchCheckFilter, choiceFilter],
   );
 
   // Any filter change restarts at the first page (debounced for typing).
@@ -212,6 +216,12 @@ export function History() {
   const matchCheckIds = new Set(profiles.filter((p) => p.matchCheckEnabled).map((p) => p.id));
   const matchCheckNames = profiles.filter((p) => p.matchCheckEnabled).map((p) => p.name).join('/');
   const showMatchCheck = matchCheckIds.size > 0 && (!workflowIds.length || workflowIds.some((id) => matchCheckIds.has(id)));
+  /** Tick steps (e.g. แพลตฟอร์ม): from the profiles' current steps, plus what the listed sets were saved with. */
+  const choiceSteps = profiles.filter((p) => !workflowIds.length || workflowIds.includes(p.id)).flatMap((p) => p.choices ?? []);
+  const rowChoices = rows.flatMap((r) => r.choices ?? []);
+  const choiceHeader = [...new Set([...choiceSteps, ...rowChoices].map((x) => x.label))].join('/');
+  const showChoices = choiceHeader !== '';
+  const choiceOptions = [...new Set([...choiceSteps.flatMap((x) => x.options), ...rowChoices.flatMap((x) => x.values), ...(choiceFilter ? [choiceFilter] : [])])];
   const plateHeader = rows.length > 0 && parcelRows === rows.length ? 'เลขพัสดุ' : parcelRows > 0 ? 'ทะเบียนรถ / เลขพัสดุ' : 'ทะเบียนรถ';
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -236,6 +246,7 @@ export function History() {
       if (plateFilter) params.set('plate', plateFilter);
       if (workStatusFilter) params.set('workStatus', workStatusFilter);
       if (matchCheckFilter) params.set('matchCheck', matchCheckFilter);
+      if (choiceFilter) params.set('choice', choiceFilter);
       if (cursor) params.set('cursor', cursor);
       const res: SetListResponse = await api<SetListResponse>('GET', `/api/admin/sets?${params}`);
       ids.push(...res.rows.map((r) => r.id));
@@ -434,6 +445,19 @@ export function History() {
             </select>
           </label>
         )}
+        {(showChoices || choiceFilter) && (
+          <label className="field">
+            <span>{choiceHeader || 'ตัวเลือกที่ติ๊ก'}</span>
+            <select className="input" value={choiceFilter} onChange={(e) => setChoiceFilter(e.target.value)}>
+              <option value="">ทั้งหมด</option>
+              {choiceOptions.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {range && (
           <p className="small muted filters-note">
             ช่วงเวลา: <strong>{range.start} {startTime}</strong> → <strong>{range.end} {endTime}</strong> (เป็นช่วงต่อเนื่องช่วงเดียว รวมวินาทีสุดท้าย)
@@ -583,6 +607,7 @@ export function History() {
                 <th>รหัสชุดรูป</th>
                 <th>{plateHeader}</th>
                 <th>ผู้ถ่าย</th>
+                {showChoices && <th>{choiceHeader}</th>}
                 {showMatchCheck && <th>การตรวจสอบ</th>}
                 {showWorkStatus && <th>สถานะงาน</th>}
                 <th>รูป</th>
@@ -608,6 +633,7 @@ export function History() {
                   onDelete={me.can('sets.remove') ? () => setDeleting([r.id]) : undefined}
                   onHide={me.can('sets.check') ? () => void hideSet(r, !r.hidden) : undefined}
                   parcelOnly={parcelOnlyIds.has(r.workflowId ?? 'default')}
+                  choiceColumn={showChoices}
                   matchCheckColumn={showMatchCheck}
                   matchCheckOn={matchCheckIds.has(r.workflowId ?? 'default')}
                   workStatusColumn={showWorkStatus}
@@ -623,7 +649,7 @@ export function History() {
               ))}
               {!loading && rows.length === 0 && (
                 <tr>
-                  <td colSpan={8 + Number(showMatchCheck) + Number(showWorkStatus)} className="empty">ไม่มีชุดรูปที่ตรงกับตัวกรอง</td>
+                  <td colSpan={8 + Number(showChoices) + Number(showMatchCheck) + Number(showWorkStatus)} className="empty">ไม่มีชุดรูปที่ตรงกับตัวกรอง</td>
                 </tr>
               )}
             </tbody>
@@ -796,6 +822,7 @@ function Row({
   onStatusSaved,
   matchCheckColumn,
   matchCheckOn,
+  choiceColumn,
 }: {
   r: SetRow;
   /** The table has the "สถานะงาน" column. */
@@ -804,6 +831,8 @@ function Row({
   workStatusOn?: boolean;
   /** The table has the "การตรวจสอบ" column / this set's profile has "ใช้การตรวจสอบ" on. */
   matchCheckColumn?: boolean;
+  /** The table has the tick-step column (e.g. แพลตฟอร์ม). */
+  choiceColumn?: boolean;
   matchCheckOn?: boolean;
   /** May change both สถานะงาน and การตรวจสอบ (permission sets.workStatus). */
   canEditWorkStatus?: boolean;
@@ -894,6 +923,11 @@ function Row({
         {r.operator.name}
         {profileName && <div className="small muted">{profileName}</div>}
       </td>
+      {choiceColumn && (
+        <td>
+          <ChoicePills choices={r.choices} />
+        </td>
+      )}
       {matchCheckColumn && (
         <td>
           {matchCheckOn ? (
@@ -1328,6 +1362,12 @@ function SetDetails({ id, onClose, onChanged, onRowChanged }: { id: string; onCl
             <dd>
               ใช้งาน {d.set.activeCount} รูป / บังคับ {d.set.requiredCount} รูป
             </dd>
+            {(d.set.choices ?? []).map((c: SetChoice) => (
+              <Fragment key={c.step}>
+                <dt>{c.label}</dt>
+                <dd>{c.values.join(', ')}</dd>
+              </Fragment>
+            ))}
             <dt>เวอร์ชันขั้นตอน</dt>
             <dd>v{d.workflowVersionId}</dd>
             <dt>โฟลเดอร์ Drive</dt>
@@ -1917,4 +1957,20 @@ function shortWhen(ms: number): string {
   const t = formatBangkok(ms); // "2026-12-14 14:12:05"
   const today = formatBangkok(Date.now()).slice(0, 10);
   return t.slice(0, 10) === today ? t.slice(11, 16) : `${Number(t.slice(8, 10))}/${Number(t.slice(5, 7))} ${t.slice(11, 16)}`;
+}
+
+/** What was ticked in the set's tick steps (e.g. แพลตฟอร์ม). */
+function ChoicePills({ choices }: { choices?: SetChoice[] }) {
+  if (!choices?.length) return <span className="muted">—</span>;
+  return (
+    <div className="choice-pills">
+      {choices.flatMap((c) =>
+        c.values.map((v) => (
+          <span key={`${c.step}-${v}`} className="pill pill-info" title={c.label}>
+            {v}
+          </span>
+        )),
+      )}
+    </div>
+  );
 }

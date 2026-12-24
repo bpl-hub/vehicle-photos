@@ -1,5 +1,6 @@
 import type { BeginImageRequest, BeginImageResponse, CompleteImageRequest, CompleteImageResponse, FinalizeResponse, ImageSource, WorkflowVersion } from '../../shared/types';
 import { stepImageEdge } from '../../shared/types';
+import { choiceGate, isPhotoStep, pickValues } from '../../shared/choices';
 
 /**
  * CaptureEngine — the field app's round state machine and durable upload queue.
@@ -26,6 +27,8 @@ export interface Slot {
   previewUrl?: string;
   /** Upload progress 0..1 while uploading. */
   progress?: number;
+  /** Tick step: the ticked options (status 'uploaded' = ticked; there is no photo). */
+  values?: string[];
 }
 
 export interface StoredImage {
@@ -60,7 +63,7 @@ export interface StoredRound {
   serverRoundId?: string;
   publicId?: string;
   stepIndex: number;
-  slots: Record<string, { localId?: string; skipped?: boolean }>;
+  slots: Record<string, { localId?: string; skipped?: boolean; values?: string[] }>;
 }
 
 export interface EngineStore {
@@ -95,7 +98,7 @@ export interface FieldTransport {
   uploadToDrive(url: string, blob: Blob, signal?: AbortSignal, onProgress?: (sentBytes: number) => void): Promise<string>;
   putCache(imageId: string, kind: 'thumb' | 'display', blob: Blob): Promise<void>;
   complete(imageId: string, req: CompleteImageRequest, signal?: AbortSignal): Promise<CompleteImageResponse>;
-  finalize(serverRoundId: string, key: string): Promise<FinalizeResponse>;
+  finalize(serverRoundId: string, key: string, choices?: Record<string, string[]>): Promise<FinalizeResponse>;
 }
 
 export interface EngineDeps {
@@ -257,6 +260,7 @@ export class CaptureEngine {
     for (const step of saved.workflow.steps) {
       const s = saved.slots[step.id];
       if (s?.skipped) slots[step.id] = { status: 'skipped' };
+      else if (s?.values?.length) slots[step.id] = { status: 'uploaded', values: s.values };
       else if (s?.localId) {
         const img = await this.deps.store.getImage(s.localId);
         if (!img) slots[step.id] = { status: 'empty' };
@@ -284,7 +288,11 @@ export class CaptureEngine {
   /** Newer config from the server. Applies to the NEXT round only. */
   setLatestWorkflow(wf: WorkflowVersion) {
     this.latestWorkflow = wf;
-    if (!this.round) {
+    if (!this.round && wf.id === this.state.workflow.id) {
+      // Same version (e.g. the refresh after "Done"): keep options already ticked for the next set.
+      this.state = { ...this.state, workflow: wf };
+      this.emit();
+    } else if (!this.round) {
       this.state = { ...this.emptyState(wf), flash: this.state.flash, savedPublicId: this.state.savedPublicId };
       this.emit();
     }
@@ -295,7 +303,7 @@ export class CaptureEngine {
     if (this.state.finalize.status === 'pending') return;
     const wf = this.round?.workflow ?? this.latestWorkflow;
     const step = wf.steps.find((s) => s.id === stepId);
-    if (!step) throw new Error('Unknown step');
+    if (!step || !isPhotoStep(step)) throw new Error('Unknown step');
     if (source === 'upload' && !step.allowUpload) throw new Error('upload_not_allowed');
 
     if (!this.round) {
@@ -309,7 +317,14 @@ export class CaptureEngine {
         stepIndex: 0,
         slots: {},
       };
-      this.state = { ...this.emptyState(wf), clientRoundId: this.round.clientRoundId };
+      // Options ticked before the first photo belong to this set.
+      const fresh = this.emptyState(wf);
+      for (const [id, slot] of Object.entries(this.state.slots)) {
+        if (!slot.values?.length || !(id in fresh.slots)) continue;
+        fresh.slots[id] = slot;
+        this.round.slots[id] = { values: slot.values };
+      }
+      this.state = { ...fresh, clientRoundId: this.round.clientRoundId };
     }
 
     const localId = this.uuid();
@@ -348,6 +363,27 @@ export class CaptureEngine {
     this.pump();
   }
 
+  /** Tick step: replace the ticked options. Stays on the step ("Next" moves on); none ticked = not done yet. */
+  async choose(stepId: string, values: string[]) {
+    if (this.state.finalize.status === 'pending') return;
+    const step = this.state.workflow.steps.find((s) => s.id === stepId);
+    if (!step?.choice) return;
+    const picked = pickValues(step.choice, values);
+    const slot: Slot = picked.length ? { status: 'uploaded', values: picked } : { status: 'empty' };
+    this.state = { ...this.state, slots: { ...this.state.slots, [stepId]: slot }, finalize: { status: 'idle' } };
+    if (this.round) this.round.slots[stepId] = picked.length ? { values: picked } : {};
+    this.emit();
+    // No set yet: the ticks move into it with the first photo.
+    await this.persistRound();
+  }
+
+  /** "Next" on a tick step: on to the next open step (an optional one left empty counts as skipped). */
+  async next(stepId: string) {
+    if (this.state.slots[stepId]?.status === 'empty') return this.skip(stepId);
+    const wf = this.state.workflow;
+    this.goTo(this.nextStepIndex(wf, this.state.slots, wf.steps.findIndex((s) => s.id === stepId)));
+  }
+
   /** Optional steps only. Required steps can never be skipped. */
   async skip(stepId: string) {
     const wf = this.round?.workflow ?? this.latestWorkflow;
@@ -368,10 +404,11 @@ export class CaptureEngine {
     this.emit();
   }
 
-  /** Jump to any step (e.g. to retake) or to the review screen. */
+  /** Jump to any step (e.g. to retake) or to the review screen, but never past a required tick step without a tick. */
   goTo(stepIndex: number) {
     const max = this.state.workflow.steps.length;
-    const idx = Math.max(0, Math.min(max, stepIndex));
+    const gate = choiceGate(this.state.workflow.steps, this.state.slots);
+    const idx = Math.max(0, Math.min(gate < 0 ? max : gate, stepIndex));
     this.state = { ...this.state, stepIndex: idx };
     if (this.round) {
       this.round.stepIndex = idx;
@@ -407,7 +444,14 @@ export class CaptureEngine {
     this.emit();
     const t0 = this.now();
     try {
-      await this.deps.transport.finalize(round.serverRoundId, round.finalizeKey);
+      await this.deps.transport.finalize(
+        round.serverRoundId,
+        round.finalizeKey,
+        // Nothing sent when this phone's copy of the workflow has no tick step (the server then asks for none).
+        round.workflow.steps.some((s) => s.choice)
+          ? Object.fromEntries(round.workflow.steps.filter((s) => s.choice).map((s) => [s.id, round.slots[s.id]?.values ?? []]))
+          : undefined,
+      );
     } catch (e) {
       // Keep the round exactly as it is; the operator can retry.
       this.state = { ...this.state, finalize: { status: 'failed', error: (e as ErrorLike)?.message ?? 'error' } };
@@ -600,7 +644,7 @@ export class CaptureEngine {
           serverReceivedAt: begin.serverReceivedAt,
           publicId: begin.round.publicId,
           stepLabel: begin.stepLabel || this.deps.stepLabel(step),
-          stepNumber: wf.steps.indexOf(step) + 1,
+          stepNumber: wf.steps.filter(isPhotoStep).indexOf(step) + 1,
         }, { displayEdge: stepImageEdge(step) });
         if (!stillActive()) return;
         // Display copy, original and cache copies upload in parallel, with progress shown.

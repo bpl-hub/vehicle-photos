@@ -59,6 +59,7 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 .fa-step:focus-visible { outline: none; box-shadow: var(--focus); }
+.fa-step:disabled { opacity: 0.5; }
 .fa-step.is-current { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 650; }
 .fa-step-n {
   display: inline-grid; place-items: center;
@@ -78,6 +79,21 @@
 .fa-step-name { font-size: clamp(30px, 9vw, 40px); font-weight: 750; letter-spacing: -0.01em; margin: 6px 0 0; }
 .fa-current-photo { display: flex; gap: 12px; align-items: center; }
 .fa-current-photo img { width: 84px; height: 84px; object-fit: cover; border-radius: 12px; border: 1px solid var(--border); }
+
+/* Tick step (e.g. แพลตฟอร์ม) */
+.fa-choice-hint { margin: 0; }
+.fa-choices { display: flex; flex-direction: column; gap: 10px; }
+.fa-choice {
+  display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 8px 16px;
+  border: 1.5px solid var(--border); border-radius: 14px; background: var(--surface);
+  font-size: 20px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere;
+}
+.fa-choice.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.fa-choice input { width: 28px; height: 28px; flex: none; accent-color: var(--accent); }
+.fa-choice:focus-within { box-shadow: var(--focus); }
+/* "Next" stays in reach when the list is longer than the screen. */
+.fa-choice-actions { position: sticky; bottom: 0; padding: 10px 0 4px; background: var(--surface); }
+.fa-choice-picked { display: block; color: var(--accent-strong); font-size: 14px; }
 
 .fa-actions { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
 .fa-take {

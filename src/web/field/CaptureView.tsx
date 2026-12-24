@@ -1,4 +1,5 @@
 import type { Slot, SlotStatus } from './engine';
+import { choiceGate, toggleValue, type ChoiceConfig } from '../../shared/choices';
 import { Scene, Seal, ShrineTag } from '../shared/Wuhou';
 
 export interface ViewStep {
@@ -6,6 +7,8 @@ export interface ViewStep {
   label: string;
   required: boolean;
   allowUpload: boolean;
+  /** Tick step: options instead of a photo. */
+  choice?: ChoiceConfig;
 }
 
 export interface CaptureViewProps {
@@ -52,6 +55,9 @@ export interface CaptureViewProps {
   onTake(): void;
   onUpload(): void;
   onSkip(stepId: string): void;
+  /** Tick step: the ticked options changed / "Next". */
+  onChoose?(stepId: string, values: string[]): void;
+  onNext?(stepId: string): void;
   onSelectStep(index: number): void;
   onRetry(stepId: string): void;
   onDone(): void;
@@ -89,6 +95,8 @@ export function CaptureView(p: CaptureViewProps) {
   const { t, steps, stepIndex, slots } = p;
   const review = stepIndex >= steps.length;
   const step = steps[stepIndex];
+  // Steps after a required tick step stay closed until something is ticked.
+  const gate = p.preview ? -1 : choiceGate(steps, slots);
   const slot = step ? slots[step.id] : undefined;
   const counts = Object.values(slots).reduce(
     (acc, s) => {
@@ -100,7 +108,7 @@ export function CaptureView(p: CaptureViewProps) {
   );
   const failedStep = steps.find((s) => slots[s.id]?.status === 'failed');
   // Idea L: with the in-app camera the capture screen fits the phone (no scrolling).
-  const fit = !review && !!step && !p.scanPanel && !!p.viewfinder;
+  const fit = !review && !!step && !step.choice && !p.scanPanel && !!p.viewfinder;
   const busy = p.finalize.status === 'pending';
 
   return (
@@ -136,7 +144,7 @@ export function CaptureView(p: CaptureViewProps) {
               className={`fa-step ${i === stepIndex ? 'is-current' : ''} st-${st}`}
               aria-current={i === stepIndex ? 'step' : undefined}
               onClick={() => p.onSelectStep(i)}
-              disabled={p.finalize.status === 'pending'}
+              disabled={p.finalize.status === 'pending' || (gate >= 0 && i > gate)}
             >
               <span className="fa-step-n">{i + 1}</span>
               <span className="fa-step-label">{s.label}</span>
@@ -163,7 +171,18 @@ export function CaptureView(p: CaptureViewProps) {
             <div className="fa-progressbar" aria-hidden>
               <div style={{ width: `${((stepIndex + 1) / steps.length) * 100}%` }} />
             </div>
-            {fit && step ? (
+            {step.choice ? (
+              <ChoiceStep
+                t={t}
+                step={step}
+                cfg={step.choice}
+                values={slot?.values ?? []}
+                disabled={busy}
+                onChoose={(v) => p.onChoose?.(step.id, v)}
+                onNext={() => p.onNext?.(step.id)}
+                onBackToDone={p.canReview ? () => p.onSelectStep(steps.length) : undefined}
+              />
+            ) : fit ? (
               <>
                 <div className="fa-title-row">
                   <h1 id="fa-step-name" className="fa-step-name">
@@ -296,10 +315,11 @@ export function CaptureView(p: CaptureViewProps) {
                 return (
                   <li key={s.id}>
                     <button type="button" className="fa-review-item" onClick={() => p.onSelectStep(i)} disabled={p.finalize.status === 'pending'}>
-                      {sl.previewUrl ? <img src={sl.previewUrl} alt="" /> : <span className="fa-thumb-empty" aria-hidden>{i + 1}</span>}
+                      {sl.previewUrl ? <img src={sl.previewUrl} alt="" /> : <span className="fa-thumb-empty" aria-hidden>{s.choice ? '☑' : i + 1}</span>}
                       <span className="fa-review-label">
                         {s.label}
                         {!s.required && <span className="muted small"> · {t('optional')}</span>}
+                        {!!sl.values?.length && <span className="fa-choice-picked">{sl.values.join(', ')}</span>}
                       </span>
                       <StatusChip status={sl.status} t={t} progress={sl.progress} />
                     </button>
@@ -383,6 +403,47 @@ export function CaptureView(p: CaptureViewProps) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Tick step (e.g. แพลตฟอร์ม): big checkboxes, then "Next". Ticks are kept as soon as they are tapped. */
+function ChoiceStep(p: {
+  t: CaptureViewProps['t'];
+  step: ViewStep;
+  cfg: ChoiceConfig;
+  values: string[];
+  disabled: boolean;
+  onChoose(values: string[]): void;
+  onNext(): void;
+  onBackToDone?(): void;
+}) {
+  const { t, step, cfg, values } = p;
+  const none = values.length === 0;
+  return (
+    <>
+      <h1 id="fa-step-name" className="fa-step-name">
+        {step.label}
+      </h1>
+      <p className="muted fa-choice-hint">{cfg.multi ? t('choice_multi_hint') : t('choice_single_hint')}</p>
+      <div className="fa-choices" role="group" aria-labelledby="fa-step-name">
+        {cfg.options.map((o) => (
+          <label key={o} className={`fa-choice ${values.includes(o) ? 'is-on' : ''}`}>
+            <input type="checkbox" checked={values.includes(o)} disabled={p.disabled} onChange={() => p.onChoose(toggleValue(cfg, values, o))} />
+            <span>{o}</span>
+          </label>
+        ))}
+      </div>
+      <div className="fa-actions fa-choice-actions">
+        <button type="button" className="btn btn-primary btn-lg btn-block" disabled={p.disabled || (none && step.required)} onClick={p.onNext}>
+          {none && !step.required ? t('skip_step') : t('next_step')} →
+        </button>
+        {p.onBackToDone && (
+          <button type="button" className="btn" disabled={p.disabled || (none && step.required)} onClick={p.onBackToDone}>
+            {t('back_to_done')} →
+          </button>
+        )}
+      </div>
+    </>
   );
 }
 

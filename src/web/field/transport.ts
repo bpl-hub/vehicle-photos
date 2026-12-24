@@ -4,7 +4,7 @@ import type { FieldTransport } from './engine';
 export const httpTransport: FieldTransport = {
   begin: (req, signal) => api('POST', '/api/field/images/begin', req, { signal }),
   complete: (id, req, signal) => api('POST', `/api/field/images/${encodeURIComponent(id)}/complete`, req, { signal }),
-  finalize: (roundId, key) => api('POST', `/api/field/rounds/${encodeURIComponent(roundId)}/finalize`, { idempotencyKey: key }),
+  finalize: (roundId, key, choices) => api('POST', `/api/field/rounds/${encodeURIComponent(roundId)}/finalize`, { idempotencyKey: key, choices }),
   async putCache(imageId, kind, blob) {
     await api('PUT', `/api/field/images/${encodeURIComponent(imageId)}/cache/${kind}`, blob, { headers: { 'Content-Type': 'image/jpeg' } });
   },

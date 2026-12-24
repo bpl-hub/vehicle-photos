@@ -3,6 +3,7 @@ import type { ExportFormat } from '../../shared/exports';
 import { api } from '../shared/api';
 import { writeImagePdf, type PdfPage } from './pdf';
 import { workStatusText } from '../../shared/workstatus';
+import type { SetChoice } from '../../shared/choices';
 import { matchCheckText } from '../../shared/matchcheck';
 
 export interface ExportSet {
@@ -17,6 +18,8 @@ export interface ExportSet {
   workStatus?: string | null;
   /** "การตรวจสอบ" code; exported only for profiles with the switch on. */
   matchCheck?: string | null;
+  /** Ticked options (e.g. แพลตฟอร์ม). */
+  choices?: SetChoice[];
   operator: { name: string };
   activeCount: number;
   requiredCount: number;
@@ -147,13 +150,22 @@ export function exportMatchCheck(s: ExportSet, matchCheckProfiles: ReadonlySet<s
   return matchCheckProfiles.has(s.workflowId ?? 'default') ? matchCheckText(s.matchCheck) : '';
 }
 
+/** One column per tick-step name found in these sets (none = the file looks as before). */
+export function choiceLabels(sets: ExportSet[]): string[] {
+  return [...new Set(sets.flatMap((s) => (s.choices ?? []).map((c) => c.label)))];
+}
+export function choiceCell(s: ExportSet, label: string): string {
+  return (s.choices ?? []).filter((c) => c.label === label).flatMap((c) => c.values).join(', ');
+}
+
 export function buildCsv(
   sets: ExportSet[],
   profileNames: Record<string, string>,
   workStatusProfiles: ReadonlySet<string> = new Set(),
   matchCheckProfiles: ReadonlySet<string> = new Set(),
 ): string {
-  const head = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', 'การตรวจสอบ', 'สถานะงาน', 'จำนวนรูป', 'สถานะ', 'ลิงก์โฟลเดอร์ Drive'];
+  const ticks = choiceLabels(sets);
+  const head = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', ...ticks, 'การตรวจสอบ', 'สถานะงาน', 'จำนวนรูป', 'สถานะ', 'ลิงก์โฟลเดอร์ Drive'];
   const rows = sets.map((s) => [
     formatBangkok(s.startedAt),
     s.publicId,
@@ -162,6 +174,7 @@ export function buildCsv(
     s.barCode ?? '',
     s.parcelNo ?? '',
     s.operator.name,
+    ...ticks.map((l) => choiceCell(s, l)),
     exportMatchCheck(s, matchCheckProfiles),
     exportWorkStatus(s, workStatusProfiles),
     `${s.activeCount}/${s.requiredCount}`,
@@ -192,8 +205,9 @@ async function buildExcel(
   // One image column per step label (sets may come from different workflow versions).
   const stepLabels: string[] = [];
   for (const s of sets) for (const st of s.steps) if (!stepLabels.includes(st.label)) stepLabels.push(st.label);
-  const fixed = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', 'การตรวจสอบ', 'สถานะงาน', 'จำนวนรูป', 'สถานะ'];
-  const widths = [22, 14, 16, 24, 14, 18, 20, 14, 22, 10, 12];
+  const ticks = choiceLabels(sets);
+  const fixed = ['เริ่มรอบ (เวลาไทย)', 'รหัสชุดรูป', 'รูปแบบการถ่าย', 'ทะเบียนรถ', 'เลขบาร์รถ', 'เลขพัสดุ', 'ผู้ถ่าย', ...ticks, 'การตรวจสอบ', 'สถานะงาน', 'จำนวนรูป', 'สถานะ'];
+  const widths = [22, 14, 16, 24, 14, 18, 20, ...ticks.map(() => 20), 14, 22, 10, 12];
   ws.columns = [
     ...fixed.map((h, i) => ({ header: h, key: `c${i}`, width: widths[i] })),
     ...stepLabels.map((h) => ({ header: h, key: `s:${h}`, width: IMG_W / 7 + 2 })),
@@ -213,6 +227,7 @@ async function buildExcel(
       s.barCode ?? '',
       s.parcelNo ?? '',
       s.operator.name,
+      ...ticks.map((l) => choiceCell(s, l)),
       exportMatchCheck(s, matchCheckProfiles),
       exportWorkStatus(s, workStatusProfiles),
       `${s.activeCount}/${s.requiredCount}`,
@@ -328,6 +343,7 @@ function drawBlock(
     formatBangkok(s.startedAt),
     `ผู้ถ่าย: ${s.operator.name}`,
     ...(s.parcelNo ? [`พัสดุ ${s.parcelNo}`] : []),
+    ...(s.choices ?? []).map((c) => `${c.label}: ${c.values.join(', ')}`),
     `${s.activeCount}/${s.requiredCount} รูป`,
     statusText(s.status),
   ]
