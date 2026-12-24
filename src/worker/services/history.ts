@@ -5,6 +5,7 @@ import { isParcelNo, normalizeBarCode, normalizeParcelNo, normalizePlate, revers
 import { can } from '../auth/permissions';
 import type { WorkStatus } from '../../shared/workstatus';
 import type { MatchCheck } from '../../shared/matchcheck';
+import { parseChoices } from '../../shared/choices';
 import { badRequest, forbidden } from '../util';
 import type { DriveClient } from '../drive/types';
 
@@ -32,6 +33,8 @@ export interface HistoryQuery {
   workStatus?: WorkStatus | 'none';
   /** "การตรวจสอบ": one code, or 'none' = not set yet (only profiles with the switch on). */
   matchCheck?: MatchCheck | 'none';
+  /** Sets where this option was ticked in a tick step (e.g. a แพลตฟอร์ม). */
+  choice?: string;
 }
 
 /**
@@ -121,6 +124,10 @@ export function buildWhere(user: AuthUser, q: HistoryQuery): { sql: string; bind
     where.push(q.matchCheck === 'none' ? 'r.match_check IS NULL' : 'r.match_check = ?');
     if (q.matchCheck !== 'none') binds.push(q.matchCheck);
     where.push('r.workflow_id IN (SELECT id FROM workflows WHERE match_check_enabled = 1)');
+  }
+  if (q.choice) {
+    where.push(`EXISTS (SELECT 1 FROM json_each(r.choices) jc, json_each(jc.value, '$.values') jv WHERE jv.value = ?)`);
+    binds.push(q.choice);
   }
   if (q.operatorId) {
     where.push('r.operator_id = ?');
@@ -277,6 +284,7 @@ export function toSetRow(r: any, settings: AppSettings, drive: Pick<DriveClient,
     matchCheck: r.match_check ?? null,
     matchCheckAt: r.match_check_at ?? null,
     matchCheckByName: r.match_check_by_name ?? null,
+    choices: parseChoices(r.choices),
     imagesAllowed: !r.drive_trashed_at && (isRecent(r.op_date, settings, now) || settings.imageDisplayMode === 'cache'),
   };
 }

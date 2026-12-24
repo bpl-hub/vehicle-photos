@@ -8,6 +8,7 @@ import { STEP_IMAGE_EDGES, stepImageEdge, type OcrKind } from '../../shared/type
 const EDGE_MB: Record<number, string> = { 640: '0.1', 800: '0.15', 960: '0.2', 1280: '0.35', 1600: '0.5', 1920: '0.7', 2048: '0.8' };
 import { formatBangkok } from '../../shared/time';
 import { ScanSettings } from './ScanSettings';
+import { MAX_CHOICE_LENGTH, MAX_CHOICE_OPTIONS, type ChoiceConfig } from '../../shared/choices';
 import { DEFAULT_SCAN, sanitizeScan, type ScanRule } from '../../shared/scan';
 
 type Profile = { id: string; name: string; user_count: number; current_version: number | null; workStatusEnabled?: boolean; matchCheckEnabled?: boolean };
@@ -211,6 +212,7 @@ export function WorkflowConfig() {
                   <div className="step-card-head">
                     <span className="step-num">{String(i + 1).padStart(2, '0')}</span>
                     <span className="mono small muted">{s.id}</span>
+                    {s.choice && <span className="pill pill-info">☑ ติ๊กเลือก (ไม่ถ่ายรูป)</span>}
                     <span style={{ flex: 1 }} />
                     <button className="btn btn-sm btn-icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label="เลื่อนขึ้น">↑</button>
                     <button className="btn btn-sm btn-icon" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label="เลื่อนลง">↓</button>
@@ -226,10 +228,17 @@ export function WorkflowConfig() {
                       </label>
                     ))}
                   </div>
+                  {s.choice && <ChoiceOptions cfg={s.choice} onChange={(choice) => update(i, { choice })} />}
                   <div className="step-flags">
                     <label className="checkbox">
                       <input type="checkbox" checked={s.required} onChange={(e) => update(i, { required: e.target.checked })} /> บังคับ
                     </label>
+                    {s.choice ? (
+                      <label className="checkbox">
+                        <input type="checkbox" checked={s.choice.multi} onChange={(e) => update(i, { choice: { ...s.choice!, multi: e.target.checked } })} /> ติ๊กได้หลายข้อ
+                      </label>
+                    ) : (
+                    <>
                     <label className="checkbox">
                       <input type="checkbox" checked={s.allowUpload} onChange={(e) => update(i, { allowUpload: e.target.checked })} /> อนุญาตให้อัปโหลดไฟล์
                     </label>
@@ -281,6 +290,8 @@ export function WorkflowConfig() {
                         ))}
                       </select>
                     </label>
+                    </>
+                    )}
                   </div>
                   {s.ocr && s.ocrKind === 'parcel' && s.scan?.enabled && (
                     <ScanSettings cfg={s.scan} onChange={(scan) => update(i, { scan })} presets={scanPresets} onSavePresets={saveScanPresets} />
@@ -294,7 +305,18 @@ export function WorkflowConfig() {
                 setSteps((s) => [...s, { id: `step_${Math.random().toString(36).slice(2, 8)}`, required: false, allowUpload: true, ocr: false, labels: { th: 'ขั้นตอนใหม่', en: 'New step' } }])
               }
             >
-              + เพิ่มขั้นตอน
+              + เพิ่มขั้นตอนถ่ายรูป
+            </button>{' '}
+            <button
+              className="btn"
+              onClick={() =>
+                setSteps((s) => [
+                  { id: `step_${Math.random().toString(36).slice(2, 8)}`, required: true, allowUpload: false, ocr: false, choice: { options: [''], multi: true }, labels: { th: 'แพลตฟอร์ม', en: 'Platform' } },
+                  ...s,
+                ])
+              }
+            >
+              + เพิ่มขั้นตอนติ๊กเลือก (เช่น แพลตฟอร์ม)
             </button>
             <div className="section-foot">
               <input className="input" placeholder="หมายเหตุการเปลี่ยนแปลง (ไม่บังคับ)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="หมายเหตุการเปลี่ยนแปลง" />
@@ -413,6 +435,41 @@ export function WorkflowConfig() {
           <p className="small muted">ตัวอย่างสดของฉบับร่างที่ยังไม่เผยแพร่</p>
         </aside>
       </div>
+    </div>
+  );
+}
+
+/** The options of a tick step: add, rename, reorder and delete freely. Old sets keep the names they were saved with. */
+function ChoiceOptions({ cfg, onChange }: { cfg: ChoiceConfig; onChange: (cfg: ChoiceConfig) => void }) {
+  const { options } = cfg;
+  const set = (next: string[]) => onChange({ ...cfg, options: next });
+  const swap = (i: number, j: number) => {
+    const next = [...options];
+    [next[i], next[j]] = [next[j], next[i]];
+    set(next);
+  };
+  return (
+    <div className="choice-options">
+      <strong className="small">ตัวเลือก</strong>
+      {options.map((o, i) => (
+        <div key={i} className="choice-option">
+          <input
+            className="input input-sm"
+            value={o}
+            maxLength={MAX_CHOICE_LENGTH}
+            placeholder="ชื่อตัวเลือก"
+            aria-label={`ตัวเลือกที่ ${i + 1}`}
+            onChange={(e) => set(options.map((x, j) => (j === i ? e.target.value : x)))}
+          />
+          <button className="btn btn-sm btn-icon" onClick={() => swap(i, i - 1)} disabled={i === 0} aria-label={`เลื่อนตัวเลือกที่ ${i + 1} ขึ้น`}>↑</button>
+          <button className="btn btn-sm btn-icon" onClick={() => swap(i, i + 1)} disabled={i === options.length - 1} aria-label={`เลื่อนตัวเลือกที่ ${i + 1} ลง`}>↓</button>
+          <button className="btn btn-sm btn-danger" onClick={() => set(options.filter((_, j) => j !== i))} disabled={options.length <= 1} aria-label={`ลบตัวเลือกที่ ${i + 1}`}>ลบ</button>
+        </div>
+      ))}
+      <div>
+        <button className="btn btn-sm" onClick={() => set([...options, ''])} disabled={options.length >= MAX_CHOICE_OPTIONS}>+ เพิ่มตัวเลือก</button>
+      </div>
+      <div className="small muted">แก้แล้วกด “เผยแพร่เวอร์ชันใหม่” ด้านล่าง · ลบหรือเปลี่ยนชื่อแล้ว ชุดเก่ายังเก็บชื่อเดิม</div>
     </div>
   );
 }

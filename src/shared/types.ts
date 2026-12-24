@@ -1,4 +1,5 @@
 import type { ParcelCheck, ParcelReads } from './plate';
+import type { ChoiceConfig, SetChoice } from './choices';
 import type { ScanConfig, ScanRule, ScanSource } from './scan';
 export type Role = 'super_admin' | 'admin' | 'reviewer' | 'operator';
 export const ROLES: Role[] = ['super_admin', 'admin', 'reviewer', 'operator'];
@@ -29,6 +30,8 @@ export interface WorkflowStep {
   imageEdge?: number;
   /** Parcel-label steps: scan the barcode / QR live before the photo (idea I). */
   scan?: ScanConfig;
+  /** Tick step (e.g. แพลตฟอร์ม): the operator ticks options here instead of taking a photo. */
+  choice?: ChoiceConfig;
   /** Label per language code. */
   labels: Record<string, string>;
 }
@@ -352,6 +355,8 @@ export interface SetRow {
   matchCheck?: string | null;
   matchCheckAt?: number | null;
   matchCheckByName?: string | null;
+  /** Ticked options of the set's tick steps (e.g. แพลตฟอร์ม). */
+  choices?: SetChoice[];
 }
 
 /** A shared history filter card ("การ์ดตัวกรอง"): a named set of capture profiles. */

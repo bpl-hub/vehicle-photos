@@ -6,6 +6,7 @@ import { can } from '../auth/permissions';
 import { verifyPassword } from '../crypto';
 import { ApiError, badRequest, clientIp, forbidden, notFound, readJson, str } from '../util';
 import { getCurrentWorkflow, getLanguages, getProfileFieldSettings, getScanPresets, getSettings, getTranslationOverrides, listSwitchableProfiles } from '../services/config';
+import { isPhotoStep } from '../../shared/choices';
 import { mergeProfileSettings } from '../../shared/types';
 import { beginImage, completeImage, finalizeRound, roundState } from '../services/rounds';
 import { sendToCity } from '../services/city';
@@ -42,13 +43,15 @@ field.get('/bootstrap', async (c) => {
   const profiles = canSwitch ? await listSwitchableProfiles(c.env) : undefined;
   const asked = c.req.query('workflow');
   const workflowId = canSwitch && asked && profiles!.some((p) => p.id === asked) ? asked : accountWorkflowId;
-  const [workflow, languages, globalTexts, globalSettings, profile] = await Promise.all([
+  const [fullWorkflow, languages, globalTexts, globalSettings, profile] = await Promise.all([
     getCurrentWorkflow(c.env, workflowId),
     getLanguages(c.env),
     getTranslationOverrides(c.env),
     getSettings(c.env),
     getProfileFieldSettings(c.env, workflowId),
   ]);
+  // Phones still running an app version from before tick steps would show one as a photo step: leave it out.
+  const workflow = c.req.query('choices') === '1' ? fullWorkflow : { ...fullWorkflow, steps: fullWorkflow.steps.filter(isPhotoStep) };
   // The profile's own settings/texts on top of the global ones ("ทั่วไป").
   const { settings, texts: overrides } = mergeProfileSettings(globalSettings, globalTexts, profile);
   const body: FieldBootstrap = {
@@ -177,8 +180,8 @@ field.put('/images/:id/cache/:kind', async (c) => {
 });
 
 field.post('/rounds/:id/finalize', async (c) => {
-  const { idempotencyKey } = await readJson<{ idempotencyKey: string }>(c);
-  const res = await finalizeRound(c.env, c.get('user'), c.req.param('id'), str(idempotencyKey, 'idempotencyKey', { max: 64 }));
+  const { idempotencyKey, choices } = await readJson<{ idempotencyKey: string; choices?: Record<string, unknown> }>(c);
+  const res = await finalizeRound(c.env, c.get('user'), c.req.param('id'), str(idempotencyKey, 'idempotencyKey', { max: 64 }), undefined, choices && typeof choices === 'object' ? choices : null);
   // New totals for the city, after the response is sent: the phone never waits for it.
   if (!res.alreadyFinalized) {
     try {

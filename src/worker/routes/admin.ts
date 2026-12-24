@@ -51,6 +51,7 @@ import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound,
 import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionConfigured, visionPeriod, visionUsage } from '../services/ocr';
 import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { isWorkStatus } from '../../shared/workstatus';
+import { MAX_CHOICE_LENGTH, isPhotoStep } from '../../shared/choices';
 import { isMatchCheck } from '../../shared/matchcheck';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
@@ -190,6 +191,7 @@ function parseHistoryQuery(q: Record<string, string>): HistoryQuery {
     if (q.matchCheck !== 'none' && !isMatchCheck(q.matchCheck)) throw badRequest('Invalid match check filter.');
     out.matchCheck = q.matchCheck as HistoryQuery['matchCheck'];
   }
+  if (q.choice) out.choice = str(q.choice, 'choice', { max: MAX_CHOICE_LENGTH });
   if (q.status) {
     if (!['finalized', 'open', 'abandoned', 'all'].includes(q.status)) throw badRequest('Invalid status filter.');
     out.status = q.status as HistoryQuery['status'];
@@ -1416,9 +1418,9 @@ admin.post('/demo/seed-history', requirePermission('demo.seed'), async (c) => {
           startedAt,
           bangkokDate(startedAt),
           startedAt + 60_000,
-          wf.steps.filter((s) => s.required).length,
-          wf.steps.length,
-          wf.steps.length,
+          wf.steps.filter((s) => s.required && isPhotoStep(s)).length,
+          wf.steps.filter(isPhotoStep).length,
+          wf.steps.filter(isPhotoStep).length,
           plate,
           plate ? plate.replace(/\s/g, '') : null,
           plate ? plate.split(' ')[1] : null,

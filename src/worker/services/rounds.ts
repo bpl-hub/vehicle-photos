@@ -10,6 +10,7 @@ import type {
   FinalizeResponse,
   WorkflowVersion,
 } from '../../shared/types';
+import { isPhotoStep, pickValues, type SetChoice } from '../../shared/choices';
 import { bangkokDate } from '../../shared/time';
 import { publicIdFromSeq, stepFileName } from '../../shared/names';
 import { stepLabel } from '../../shared/i18n';
@@ -108,7 +109,7 @@ export async function beginImage(
         source,
         now,
         bangkokDate(startedAt),
-        workflow.steps.filter((s) => s.required).length,
+        workflow.steps.filter((s) => s.required && isPhotoStep(s)).length,
         settings.unknownPlateLabel,
         root,
         settings.ocrProvider === 'none' ? 'disabled' : 'none',
@@ -131,11 +132,13 @@ export async function beginImage(
   const stepIndex = workflow.steps.findIndex((s) => s.id === input.stepId);
   if (stepIndex < 0) throw badRequest('This step is not part of the round’s workflow.');
   const step = workflow.steps[stepIndex];
+  if (!isPhotoStep(step)) throw badRequest('This step has no photo.');
   if (input.source === 'upload' && !step.allowUpload) {
     throw new ApiError(403, 'upload_not_allowed', 'ขั้นตอนนี้ไม่อนุญาตให้อัปโหลดไฟล์');
   }
   const label = stepLabel(step.labels, settings.defaultLanguage, settings.fallbackLanguage);
-  const fileName = stepFileName(stepIndex, label);
+  // Photos are numbered without the tick steps, so adding one never renumbers the files.
+  const fileName = stepFileName(workflow.steps.filter(isPhotoStep).indexOf(step), label);
 
   // 2. Folder must exist before uploads can start (created early, on the first image).
   let folderId: string;
@@ -318,6 +321,8 @@ export async function finalizeRound(
   roundId: string,
   idempotencyKey: string,
   now = Date.now(),
+  /** Ticked options per tick step. Absent = an app version from before tick steps: never blocked by them. */
+  ticked?: Record<string, unknown> | null,
 ): Promise<FinalizeResponse> {
   const round = await loadRoundForOperator(env, user, roundId);
   if (round.status === 'finalized') return { ok: true, publicId: round.public_id, alreadyFinalized: true };
@@ -327,10 +332,20 @@ export async function finalizeRound(
     .bind(roundId)
     .all<{ step_id: string; status: string }>();
   const byStep = new Map(results.map((r) => [r.step_id, r.status]));
-  const missing = workflow.steps.filter((s) => s.required && !byStep.has(s.id)).map((s) => s.id);
+  const missing = workflow.steps.filter((s) => s.required && isPhotoStep(s) && !byStep.has(s.id)).map((s) => s.id);
   const notUploaded = results.filter((r) => r.status !== 'uploaded').map((r) => r.step_id);
   if (missing.length || notUploaded.length) {
     throw conflict('incomplete', 'ยังขาดรูปหรือรูปยังอัปโหลดไม่เสร็จ', { missing, notUploaded });
+  }
+  let choices: SetChoice[] = [];
+  if (ticked && workflow.steps.some((s) => s.choice)) {
+    const settings = await getSettings(env);
+    choices = workflow.steps.flatMap((s) =>
+      s.choice ? [{ step: s.id, label: stepLabel(s.labels, settings.defaultLanguage, settings.fallbackLanguage), values: pickValues(s.choice, ticked[s.id]) }] : [],
+    );
+    const unticked = choices.filter((c) => !c.values.length && workflow.steps.find((s) => s.id === c.step)?.required).map((c) => c.step);
+    if (unticked.length) throw conflict('incomplete', 'ยังไม่ได้ติ๊กเลือกในขั้นตอนที่บังคับ', { missing: unticked, notUploaded: [] });
+    choices = choices.filter((c) => c.values.length);
   }
   // Waiting for OCR is off by default (DONE never waits for plate reading). When it is switched on,
   // the capture profile's own value wins over the global one, like in the field app.
@@ -340,9 +355,9 @@ export async function finalizeRound(
     if (blocks) throw conflict('ocr_pending', 'Plate recognition is still running.');
   }
   await env.DB.prepare(
-    `UPDATE rounds SET status = 'finalized', finalized_at = ?, finalize_key = ?, updated_at = ? WHERE id = ? AND status != 'finalized'`,
+    `UPDATE rounds SET status = 'finalized', finalized_at = ?, finalize_key = ?, updated_at = ?, choices = ? WHERE id = ? AND status != 'finalized'`,
   )
-    .bind(now, idempotencyKey.slice(0, 64), now, roundId)
+    .bind(now, idempotencyKey.slice(0, 64), now, choices.length ? JSON.stringify(choices) : null, roundId)
     .run();
   return { ok: true, publicId: round.public_id, alreadyFinalized: false };
 }
