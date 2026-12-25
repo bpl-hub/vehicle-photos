@@ -11,7 +11,7 @@ import { ocrSourceLabel } from './OcrPage';
 import { photoBaseName, photoFileName, savePhotos } from './savephotos';
 import { RefreshButton } from '../shared/RefreshButton';
 import { WORK_STATUSES, WORK_STATUS_LABELS, WORK_STATUS_NONE_LABEL, isWorkStatus } from '../../shared/workstatus';
-import type { SetChoice } from '../../shared/choices';
+import { MAX_CHOICE_LENGTH, editableValue, type SetChoice } from '../../shared/choices';
 import { MATCH_CHECKS, MATCH_CHECK_LABELS, isMatchCheck } from '../../shared/matchcheck';
 
 type Dir = 'first' | 'next' | 'prev' | 'last';
@@ -925,7 +925,7 @@ function Row({
       </td>
       {choiceColumn && (
         <td>
-          <ChoicePills choices={r.choices} />
+          <ChoicePills r={r} canEdit={!!canEditPlate} onSaved={(choices) => onStatusSaved?.({ choices })} />
         </td>
       )}
       {matchCheckColumn && (
@@ -1365,7 +1365,14 @@ function SetDetails({ id, onClose, onChanged, onRowChanged }: { id: string; onCl
             {(d.set.choices ?? []).map((c: SetChoice) => (
               <Fragment key={c.step}>
                 <dt>{c.label}</dt>
-                <dd>{c.values.join(', ')}</dd>
+                <dd>
+                  {c.values.join(', ')}{' '}
+                  {c.edit && (
+                    <span className="muted small">
+                      (เดิม: {c.edit.was} · แก้โดย {c.edit.by} · {formatBangkok(c.edit.at)})
+                    </span>
+                  )}
+                </dd>
               </Fragment>
             ))}
             <dt>เวอร์ชันขั้นตอน</dt>
@@ -1959,17 +1966,97 @@ function shortWhen(ms: number): string {
   return t.slice(0, 10) === today ? t.slice(11, 16) : `${Number(t.slice(8, 10))}/${Number(t.slice(5, 7))} ${t.slice(11, 16)}`;
 }
 
-/** What was ticked in the set's tick steps (e.g. แพลตฟอร์ม). */
-function ChoicePills({ choices }: { choices?: SetChoice[] }) {
-  if (!choices?.length) return <span className="muted">—</span>;
+/** What was ticked in the set's tick steps (e.g. แพลตฟอร์ม). A ticked "อื่น ๆ" can be replaced with the real name. */
+function ChoicePills({ r, canEdit, onSaved }: { r: SetRow; canEdit: boolean; onSaved: (choices: SetChoice[]) => void }) {
+  if (!r.choices?.length) return <span className="muted">—</span>;
   return (
-    <div className="choice-pills">
-      {choices.flatMap((c) =>
-        c.values.map((v) => (
-          <span key={`${c.step}-${v}`} className="pill pill-info" title={c.label}>
-            {v}
-          </span>
-        )),
+    <>
+      {r.choices.map((c) => {
+        const other = editableValue(c);
+        return (
+          <div key={c.step} className="choice-pills">
+            {c.values
+              .filter((v) => v !== other)
+              .map((v) => (
+                <span key={v} className="pill pill-info" title={c.label}>
+                  {v}
+                </span>
+              ))}
+            {other !== null && <OtherChoice setId={r.id} c={c} value={other} canEdit={canEdit} onSaved={onSaved} />}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function OtherChoice({ setId, c, value, canEdit, onSaved }: { setId: string; c: SetChoice; value: string; canEdit: boolean; onSaved: (choices: SetChoice[]) => void }) {
+  /** Text being typed; null = not editing. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const pill = <span className={`pill ${c.edit ? 'pill-info' : 'pill-warn'}`}>{value}</span>;
+  const close = () => {
+    setDraft(null);
+    setErr('');
+  };
+  async function save() {
+    if (draft === null || busy) return;
+    const v = draft.trim();
+    if (v === (c.edit?.now ?? '')) return close();
+    setBusy(true);
+    setErr('');
+    try {
+      const res = await api<{ choices: SetChoice[] }>('PUT', `/api/admin/sets/${setId}/choice`, { step: c.step, value: v });
+      setDraft(null);
+      onSaved(res.choices);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (draft !== null)
+    return (
+      <span className="plate-edit choice-edit">
+        <input
+          className="input input-sm"
+          value={draft}
+          autoFocus
+          maxLength={MAX_CHOICE_LENGTH}
+          placeholder={`พิมพ์ชื่อ${c.label}`}
+          aria-label={c.label}
+          disabled={busy}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void save();
+            if (e.key === 'Escape') close();
+          }}
+        />
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => void save()} disabled={busy}>
+          บันทึก
+        </button>
+        <button type="button" className="btn btn-sm" onClick={close} disabled={busy}>
+          ยกเลิก
+        </button>
+        {c.edit && <span className="small muted">ลบให้ว่างแล้วบันทึก = กลับเป็น “{c.edit.was}”</span>}
+        {err && <span className="small text-bad">{err}</span>}
+      </span>
+    );
+  return (
+    <div>
+      {canEdit ? (
+        <button type="button" className="plate-edit-view" onClick={() => setDraft(c.edit?.now ?? '')} title={`คลิกเพื่อแก้${c.label}`}>
+          {pill}
+          <span className="plate-edit-pen" aria-hidden>✏️</span>
+        </button>
+      ) : (
+        pill
+      )}
+      {c.edit && (
+        <div className="work-status-meta muted">
+          เดิม: {c.edit.was} · แก้โดย {c.edit.by} · {shortWhen(c.edit.at)}
+        </div>
       )}
     </div>
   );

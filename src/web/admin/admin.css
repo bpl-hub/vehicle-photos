@@ -464,4 +464,6 @@ html.vp-idle .hy, html.vp-idle .hy *, html.vp-idle .btn-game::after { animation-
 .choice-options { display: flex; flex-direction: column; gap: 8px; }
 .choice-option { display: flex; gap: 8px; align-items: center; }
 .choice-option .input { flex: 1; min-width: 0; }
-.choice-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.choice-pills { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.choice-pills .plate-edit-view { margin: 0; padding-left: 0; }
+.choice-edit .input { width: 150px; }
