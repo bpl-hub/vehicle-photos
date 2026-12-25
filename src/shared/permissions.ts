@@ -68,7 +68,7 @@ export const PERMISSION_GROUPS: { title: string; items: PermissionSwitch[] }[] =
       { perms: ['sets.check'], label: 'ซ่อนทั้งชุด (✓ ตรวจแล้ว) และเลิกซ่อน' },
       { perms: ['sets.viewHidden'], label: 'ดูชุดที่ซ่อนไว้' },
       { perms: ['sets.workStatus'], label: 'เปลี่ยนสถานะงาน และการตรวจสอบ (จับคู่)' },
-      { perms: ['sets.editPlate'], label: 'แก้ทะเบียน / เลขพัสดุ และสั่งอ่านใหม่' },
+      { perms: ['sets.editPlate'], label: 'แก้ทะเบียน / เลขพัสดุ / แพลตฟอร์ม “อื่น ๆ” และสั่งอ่านใหม่' },
       { perms: ['sets.hide'], label: 'ซ่อนรูปทีละรูปในชุด' },
       { perms: ['sets.remove'], label: 'ลบชุดออกจากประวัติ', hint: 'รูปใน Drive ยังอยู่' },
       { perms: ['sets.viewRemoved', 'sets.restore'], label: 'ดูและกู้คืนชุดที่ลบแล้ว' },

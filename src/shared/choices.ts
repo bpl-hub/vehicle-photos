@@ -10,6 +10,8 @@ export interface SetChoice {
   step: string;
   label: string;
   values: string[];
+  /** An admin replaced the ticked "อื่น ๆ" (`was`) with the real name (`now`, also in `values`). */
+  edit?: { was: string; now: string; by: string; at: number };
 }
 
 export const MAX_CHOICE_OPTIONS = 40;
@@ -30,6 +32,29 @@ export function cleanOptions(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const names = raw.filter((x): x is string => typeof x === 'string').map((x) => x.trim().replace(/\s+/g, ' ').slice(0, MAX_CHOICE_LENGTH));
   return [...new Set(names.filter(Boolean))];
+}
+
+/** The catch-all option ("อื่น ๆ", "อื่นๆ (ระบุ)", "Other"): the dashboard may replace it with the real name. */
+export const isOtherOption = (name: string): boolean => /อื่น|^others?\b/i.test(name.normalize('NFC').trim());
+
+/** The value of a choice the dashboard may edit: a ticked "อื่น ๆ", or the name it was replaced with. */
+export function editableValue(c: SetChoice): string | null {
+  return c.edit?.now ?? c.values.find(isOtherOption) ?? null;
+}
+
+/**
+ * Replace a ticked "อื่น ๆ" with the typed name; empty (or the same "อื่น ๆ") puts it back.
+ * null = nothing to edit here, or the name is already ticked in this set.
+ */
+export function renameOther(c: SetChoice, typed: string, by: string, at: number): SetChoice | null {
+  const current = editableValue(c);
+  if (current === null) return null;
+  const was = c.edit?.was ?? current;
+  const name = cleanOptions([typed])[0] ?? was;
+  if (name !== current && c.values.includes(name)) return null;
+  const { edit: _old, ...base } = c;
+  const values = c.values.map((v) => (v === current ? name : v));
+  return name === was ? { ...base, values } : { ...base, values, edit: { was, now: name, by, at } };
 }
 
 /** Keep only options that exist, in the configured order; one at most when `multi` is off. */

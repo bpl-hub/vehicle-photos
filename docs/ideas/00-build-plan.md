@@ -17,7 +17,7 @@
 | `j-work-status.md` | สถานะงาน dropdown (PMD/AAA/ลูกค้า) คอลัมน์ใหม่ในหน้าประวัติ + สวิตช์ต่อรูปแบบ + ส่งออก | ✅ ขึ้นจริงแล้ว (PR #21) | migration `0019_work_status` · สิทธิ์ใหม่ `sets.workStatus` (ผู้ตรวจสอบขึ้นไป) · ชนไฟล์ `History.tsx` `WorkflowConfig.tsx` `exports.ts` `history.ts` |
 | `k-field-profile-switch.md` | ผู้ดูแล/ผู้ดูแลสูงสุดสลับรูปแบบการถ่ายเองที่หัวแอปภาคสนาม (เฉพาะเครื่องนี้) | ⏳ รอทำ | ไม่มี migration · แตะ `App.tsx` `CaptureView.tsx` `routes/field.ts` `services/config.ts` · ถามเจ้าของ 2 ข้อที่ตั้งค่าไว้ก่อน |
 | `l-capture-screen-fit.md` | หน้าถ่ายรูปพอดีจอ ทาง ค (ชัตเตอร์ลอย ป้ายบันทึกแล้วลอยบนภาพ) | ⏳ รอทำ | ไม่มี migration · ชน `CaptureView.tsx` `camera.tsx` `field.css` กับไอเดีย I ทำหลัง I merge |
-| `platform-step.md` | ขั้นตอนติ๊กเลือก (แพลตฟอร์ม) ตอนถ่ายรูป แก้ตัวเลือกได้เอง | 🔨 สร้างแล้ว รอรวม + Deploy | migration `0021_step_choices` |
+| `platform-step.md` | ขั้นตอนติ๊กเลือก (แพลตฟอร์ม) ตอนถ่ายรูป แก้ตัวเลือกได้เอง | ✅ ขึ้นจริงแล้ว (PR #34) · แก้ “อื่น ๆ” จากหน้าประวัติ 🔨 รอรวม + Deploy | migration `0021_step_choices` |
 | `office-animation.md` | วังจิ๋ว 3D เมนูใหม่ในแดชบอร์ด เทพ 10 องค์ ผูกงาน 12 เรื่อง (อ่านอย่างเดียว) + จออื่นใส่รหัส + ชาววัง + เวลา/อากาศจริง | 🔨 สร้างแล้ว รอรวม + Deploy + ลองบนเครื่องจริง | ไม่มี migration · เพิ่ม `three@0.128.0` · แตะ `App.tsx` (NAV), `routes/admin.ts`, route ใหม่ `/api/palace`, หน้าใหม่ `/palace` |
 ก่อนเริ่มให้ถามเจ้าของ 1 บรรทัดว่า A/B/C ที่อยู่ใน main ถูก Deploy ขึ้นจริงแล้วหรือยัง (ผมตรวจไม่ได้จากรีโป)
 

@@ -51,7 +51,7 @@ import { cleanupOlderThan, cleanupPreview, driveUsage, restoreRound, trashRound,
 import { applyBarCode, setParcelManual, onlineWindowMs, visionCap, visionConfigured, visionPeriod, visionUsage } from '../services/ocr';
 import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { isWorkStatus } from '../../shared/workstatus';
-import { MAX_CHOICE_LENGTH, isPhotoStep } from '../../shared/choices';
+import { MAX_CHOICE_LENGTH, editableValue, isPhotoStep, parseChoices, renameOther } from '../../shared/choices';
 import { isMatchCheck } from '../../shared/matchcheck';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
@@ -360,6 +360,30 @@ admin.put('/sets/:id/parcel', requirePermission('sets.editPlate'), async (c) => 
   await setParcelManual(c.env, id, clean);
   await audit(c.env, c.get('user'), 'set.parcel_corrected', { type: 'set', id }, { from: r.parcel_no ?? null, to: clean || null }, clientIp(c));
   return c.json({ ok: true, parcelNo: clean || null });
+});
+
+/** A ticked "อื่น ๆ" (tick step, e.g. แพลตฟอร์ม): replace it with the real name; empty puts "อื่น ๆ" back. */
+admin.put('/sets/:id/choice', requirePermission('sets.editPlate'), async (c) => {
+  const body = await readJson<{ step: string; value: string }>(c);
+  const step = str(body.step, 'step', { max: 40 });
+  const value = String(body.value ?? '').trim();
+  if (value.length > MAX_CHOICE_LENGTH) throw badRequest(`ชื่อยาวได้ไม่เกิน ${MAX_CHOICE_LENGTH} ตัวอักษร`);
+  const id = c.req.param('id');
+  const user = c.get('user');
+  const r = await loadVisibleSet(c.env, user, id);
+  const choices = parseChoices(r.choices);
+  const old = choices.find((x) => x.step === step);
+  const from = old ? editableValue(old) : null;
+  if (!old || from === null) throw badRequest('แก้ได้เฉพาะชุดที่เลือก “อื่น ๆ”');
+  const now = Date.now();
+  const next = renameOther(old, value, user.displayName, now);
+  if (!next) throw badRequest('ชุดนี้เลือกชื่อนี้อยู่แล้ว');
+  const to = editableValue(next);
+  if (to === from) return c.json({ ok: true, choices });
+  const saved = choices.map((x) => (x === old ? next : x));
+  await c.env.DB.prepare(`UPDATE rounds SET choices = ? WHERE id = ?`).bind(JSON.stringify(saved), id).run();
+  await audit(c.env, user, 'set.choice_corrected', { type: 'set', id }, { label: old.label, from, to }, clientIp(c), now);
+  return c.json({ ok: true, choices: saved });
 });
 
 /** "สถานะงาน" of one set (null = ยังไม่ระบุ). Only for profiles with the switch on. */

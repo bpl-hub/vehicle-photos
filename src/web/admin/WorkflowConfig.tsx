@@ -469,7 +469,7 @@ function ChoiceOptions({ cfg, onChange }: { cfg: ChoiceConfig; onChange: (cfg: C
       <div>
         <button className="btn btn-sm" onClick={() => set([...options, ''])} disabled={options.length >= MAX_CHOICE_OPTIONS}>+ เพิ่มตัวเลือก</button>
       </div>
-      <div className="small muted">แก้แล้วกด “เผยแพร่เวอร์ชันใหม่” ด้านล่าง · ลบหรือเปลี่ยนชื่อแล้ว ชุดเก่ายังเก็บชื่อเดิม</div>
+      <div className="small muted">แก้แล้วกด “เผยแพร่เวอร์ชันใหม่” ด้านล่าง · ลบหรือเปลี่ยนชื่อแล้ว ชุดเก่ายังเก็บชื่อเดิม · ชุดที่เลือก “อื่น ๆ” แก้เป็นชื่อจริงได้ในหน้าประวัติ</div>
     </div>
   );
 }

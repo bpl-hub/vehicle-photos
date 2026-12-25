@@ -88,4 +88,34 @@ describe('tick steps (แพลตฟอร์ม)', () => {
     expect((await profile(admin, [ticks(['', ' ']), photo('front')])).pub.status).toBe(400);
     expect((await profile(admin, [ticks(['A'])])).pub.status).toBe(400);
   });
+
+  it('an admin replaces a ticked "อื่น ๆ" with the real name; other sets and reviewers cannot', async () => {
+    const { client: admin, user: me } = await loggedIn('admin', 'super_admin');
+    const { id, field } = await profile(admin, [ticks(['Shopee', 'อื่น ๆ'], { multi: true }), photo('front')]);
+    const a = await shoot(field);
+    await a.done({ platform: ['Shopee', 'อื่น ๆ'] });
+    const b = await shoot(field);
+    await b.done({ platform: ['Shopee'] });
+    const put = (client: Client, set: string, value: string, step = 'platform') => client.json('PUT', `/api/admin/sets/${set}/choice`, { step, value });
+    const ids = async (choice: string) => (await admin.json('GET', `/api/admin/sets?workflowId=${id}&choice=${encodeURIComponent(choice)}`)).body.rows.map((r: any) => r.id);
+
+    const { client: reviewer } = await loggedIn('admin', 'reviewer');
+    expect((await put(reviewer, a.roundId, 'Temu')).status).toBe(403);
+    expect((await put(admin, b.roundId, 'Temu')).status).toBe(400); // "Shopee" is not editable
+    expect((await put(admin, a.roundId, 'Temu', 'nope')).status).toBe(400);
+    expect((await put(admin, a.roundId, 'x'.repeat(61))).status).toBe(400);
+    expect((await put(admin, a.roundId, 'Shopee')).status).toBe(400); // already ticked in this set
+
+    const r = await put(admin, a.roundId, '  Temu ');
+    expect(r.body.choices[0]).toMatchObject({ values: ['Shopee', 'Temu'], edit: { was: 'อื่น ๆ', now: 'Temu', by: me.displayName } });
+    expect(await ids('Temu')).toEqual([a.roundId]);
+    expect(await ids('อื่น ๆ')).toEqual([]);
+
+    // A typo can be fixed again, and an empty name puts "อื่น ๆ" back.
+    expect((await put(admin, a.roundId, 'Temu TH')).body.choices[0]).toMatchObject({ values: ['Shopee', 'Temu TH'], edit: { was: 'อื่น ๆ' } });
+    expect((await put(admin, a.roundId, '')).body.choices).toEqual([{ step: 'platform', label: 'แพลตฟอร์ม', values: ['Shopee', 'อื่น ๆ'] }]);
+    expect(await ids('อื่น ๆ')).toEqual([a.roundId]);
+    const log = JSON.stringify((await admin.json('GET', '/api/admin/audit')).body);
+    expect(log.match(/set\.choice_corrected/g)).toHaveLength(3);
+  });
 });

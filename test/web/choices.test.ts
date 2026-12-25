@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CaptureEngine, type EngineStore, type StoredImage, type StoredRound } from '../../src/web/field/engine';
 import type { WorkflowVersion } from '../../src/shared/types';
-import { toggleValue } from '../../src/shared/choices';
+import { isOtherOption, toggleValue } from '../../src/shared/choices';
 import { buildCsv, type ExportSet } from '../../src/web/admin/exports';
 
 const wf = (required = true, id = 1): WorkflowVersion => ({
@@ -132,4 +132,9 @@ it('CSV gets a column only when some set has ticks', () => {
   expect(head).toContain('ผู้ถ่าย,แพลตฟอร์ม,การตรวจสอบ');
   expect(a).toContain('Op,"Shopee, Lazada",');
   expect(b).toContain('Op,,');
+});
+
+it('finds the catch-all option however it is written', () => {
+  for (const x of ['อื่น ๆ', 'อื่นๆ', ' อื่นๆ (ระบุ)', 'แพลตฟอร์มอื่น', 'Other', 'others']) expect(isOtherOption(x)).toBe(true);
+  for (const x of ['Shopee', 'TikTok Shop', 'Otherworld', 'Another']) expect(isOtherOption(x)).toBe(false);
 });
