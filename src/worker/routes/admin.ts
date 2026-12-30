@@ -53,6 +53,7 @@ import { normalizeBarCode, normalizeParcelNo } from '../../shared/plate';
 import { isWorkStatus } from '../../shared/workstatus';
 import { MAX_CHOICE_LENGTH, editableValue, isPhotoStep, parseChoices, renameOther } from '../../shared/choices';
 import { isMatchCheck } from '../../shared/matchcheck';
+import { returnDue } from '../../shared/returndue';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
 import { demoGet } from '../drive/demo';
@@ -430,6 +431,32 @@ admin.put('/sets/:id/match-check', requirePermission('sets.workStatus'), async (
   return c.json({ ok: true, matchCheck: next, matchCheckAt: now, matchCheckByName: user.displayName });
 });
 
+/** "ลงจุดแล้ว" of the return countdown (false = undo). Same right as สถานะงาน. */
+admin.put('/sets/:id/return-drop', requirePermission('sets.workStatus'), async (c) => {
+  const { dropped } = await readJson<{ dropped: boolean }>(c);
+  if (typeof dropped !== 'boolean') throw badRequest('Invalid value.');
+  const id = c.req.param('id');
+  const user = c.get('user');
+  const r = await loadVisibleSet(c.env, user, id);
+  const wf = await c.env.DB.prepare(`SELECT return_due_enabled FROM workflows WHERE id = ?`)
+    .bind(r.workflow_id ?? 'default')
+    .first<{ return_due_enabled: number }>();
+  if (!wf?.return_due_enabled) throw badRequest('รูปแบบการถ่ายของชุดนี้ไม่ได้เปิด "ใช้กำหนดคืน"');
+  const now = Date.now();
+  // Already in that state (two people pressing): keep who did it first.
+  if (dropped === (r.return_drop_at != null)) {
+    return c.json({ ok: true, returnDropAt: r.return_drop_at ?? null, returnDropByName: r.return_drop_by_name ?? null });
+  }
+  if (dropped && returnDue({ startedAt: r.started_at, workStatus: r.work_status, matchCheck: r.match_check }, now).state !== 'over') {
+    throw badRequest('ชุดนี้ยังไม่เกินกำหนดคืน');
+  }
+  await c.env.DB.prepare(`UPDATE rounds SET return_drop_at = ?, return_drop_by = ? WHERE id = ?`)
+    .bind(dropped ? now : null, dropped ? user.id : null, id)
+    .run();
+  await audit(c.env, user, 'set.return_drop', { type: 'set', id }, { dropped }, clientIp(c), now);
+  return c.json({ ok: true, returnDropAt: dropped ? now : null, returnDropByName: dropped ? user.displayName : null });
+});
+
 admin.put('/sets/:id/plate', requirePermission('sets.editPlate'), async (c) => {
   const { plate } = await readJson<{ plate: string }>(c);
   const id = c.req.param('id');
@@ -655,7 +682,7 @@ admin.post('/workflows', requirePermission('config.edit'), async (c) => {
 
 admin.patch('/workflows/:id', requirePermission('config.edit'), async (c) => {
   const id = c.req.param('id');
-  const { name, workStatusEnabled, matchCheckEnabled } = await readJson<{ name?: string; workStatusEnabled?: boolean; matchCheckEnabled?: boolean }>(c);
+  const { name, workStatusEnabled, matchCheckEnabled, returnDueEnabled } = await readJson<{ name?: string; workStatusEnabled?: boolean; matchCheckEnabled?: boolean; returnDueEnabled?: boolean }>(c);
   if (!(await profileExists(c.env, id))) throw notFound('ไม่พบรูปแบบการถ่ายนี้');
   // "ใช้สถานะงาน" switch only (no rename): values already chosen are kept when it is turned off.
   if (name === undefined && typeof workStatusEnabled === 'boolean') {
@@ -667,6 +694,12 @@ admin.patch('/workflows/:id', requirePermission('config.edit'), async (c) => {
   if (name === undefined && typeof matchCheckEnabled === 'boolean') {
     await c.env.DB.prepare(`UPDATE workflows SET match_check_enabled = ? WHERE id = ?`).bind(matchCheckEnabled ? 1 : 0, id).run();
     await audit(c.env, c.get('user'), 'workflow_profile.match_check', { type: 'workflow', id }, { enabled: matchCheckEnabled }, clientIp(c));
+    return c.json({ ok: true });
+  }
+  // "ใช้กำหนดคืน" switch: same rules.
+  if (name === undefined && typeof returnDueEnabled === 'boolean') {
+    await c.env.DB.prepare(`UPDATE workflows SET return_due_enabled = ? WHERE id = ?`).bind(returnDueEnabled ? 1 : 0, id).run();
+    await audit(c.env, c.get('user'), 'workflow_profile.return_due', { type: 'workflow', id }, { enabled: returnDueEnabled }, clientIp(c));
     return c.json({ ok: true });
   }
   await c.env.DB.prepare(`UPDATE workflows SET name = ? WHERE id = ?`).bind(str(name, 'name', { min: 1, max: 40 }), id).run();

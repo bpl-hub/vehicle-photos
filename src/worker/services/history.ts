@@ -210,8 +210,8 @@ export async function listSets(
   // A whole parcel number: make SQLite use the parcel index (it would otherwise walk the
   // started_at index for the ORDER BY and read every set).
   const from = exactParcelSearch(q.q) ? 'rounds r INDEXED BY idx_rounds_parcel_no' : 'rounds r';
-  const rowsSql = `SELECT r.*, u.display_name AS operator_name, ws.display_name AS work_status_by_name, mc.display_name AS match_check_by_name
-    FROM ${from} JOIN users u ON u.id = r.operator_id LEFT JOIN users ws ON ws.id = r.work_status_by LEFT JOIN users mc ON mc.id = r.match_check_by
+  const rowsSql = `SELECT r.*, u.display_name AS operator_name, ws.display_name AS work_status_by_name, mc.display_name AS match_check_by_name, rd.display_name AS return_drop_by_name
+    FROM ${from} JOIN users u ON u.id = r.operator_id LEFT JOIN users ws ON ws.id = r.work_status_by LEFT JOIN users mc ON mc.id = r.match_check_by LEFT JOIN users rd ON rd.id = r.return_drop_by
     ${whereSql}${cursorSql} ORDER BY r.started_at ${order}, r.id ${order} LIMIT ?`;
   const countSql = `SELECT COUNT(*) AS n FROM ${from} ${whereSql}`;
 
@@ -284,6 +284,8 @@ export function toSetRow(r: any, settings: AppSettings, drive: Pick<DriveClient,
     matchCheck: r.match_check ?? null,
     matchCheckAt: r.match_check_at ?? null,
     matchCheckByName: r.match_check_by_name ?? null,
+    returnDropAt: r.return_drop_at ?? null,
+    returnDropByName: r.return_drop_by_name ?? null,
     choices: parseChoices(r.choices),
     imagesAllowed: !r.drive_trashed_at && (isRecent(r.op_date, settings, now) || settings.imageDisplayMode === 'cache'),
   };

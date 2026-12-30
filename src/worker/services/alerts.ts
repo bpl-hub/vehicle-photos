@@ -265,7 +265,8 @@ export async function checkAlerts(env: Env, deps: CheckDeps = {}) {
 
   if (out.length) await env.DB.batch(out.map((o) => saveStmt(env, o.state)));
 
-  // Messages: Telegram when set up (never with plates, names or other personal data).
+  // Messages: Telegram when set up (never with plates, names or other personal data; the
+  // separate return-date summary, returndue.ts, does carry parcel numbers).
   const toSend = out.filter((o) => o.notify);
   const chatId = settings.alertTelegramChatId;
   const send = deps.send ?? sendTelegram;

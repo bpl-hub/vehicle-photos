@@ -13,6 +13,7 @@ import { RefreshButton } from '../shared/RefreshButton';
 import { WORK_STATUSES, WORK_STATUS_LABELS, WORK_STATUS_NONE_LABEL, isWorkStatus } from '../../shared/workstatus';
 import { MAX_CHOICE_LENGTH, editableValue, type SetChoice } from '../../shared/choices';
 import { MATCH_CHECKS, MATCH_CHECK_LABELS, isMatchCheck } from '../../shared/matchcheck';
+import { RETURN_SOON_DAYS, returnDue } from '../../shared/returndue';
 
 type Dir = 'first' | 'next' | 'prev' | 'last';
 
@@ -40,10 +41,10 @@ export function History() {
   const [matchCheckFilter, setMatchCheckFilter] = useState('');
   /** Tick-step filter (e.g. แพลตฟอร์ม): '' = all, or one option. */
   const [choiceFilter, setChoiceFilter] = useState('');
-  const [profiles, setProfiles] = useState<{ id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean; choices?: { label: string; options: string[] }[] }[]>([]);
+  const [profiles, setProfiles] = useState<{ id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean; returnDueEnabled?: boolean; choices?: { label: string; options: string[] }[] }[]>([]);
   const [operators, setOperators] = useState<{ id: string; display_name: string; username: string; workflow_id: string }[]>([]);
   useEffect(() => {
-    api<{ profiles: { id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean; choices?: { label: string; options: string[] }[] }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
+    api<{ profiles: { id: string; name: string; parcelOnly?: boolean; workStatusEnabled?: boolean; matchCheckEnabled?: boolean; returnDueEnabled?: boolean; choices?: { label: string; options: string[] }[] }[] }>('GET', '/api/admin/workflows').then((r) => setProfiles(r.profiles), () => undefined);
     api<{ operators: any[] }>('GET', '/api/admin/operators').then((r) => setOperators(r.operators), () => undefined);
   }, []);
   /** Tick a new set of profiles; a chosen person outside them is cleared. */
@@ -216,6 +217,9 @@ export function History() {
   const matchCheckIds = new Set(profiles.filter((p) => p.matchCheckEnabled).map((p) => p.id));
   const matchCheckNames = profiles.filter((p) => p.matchCheckEnabled).map((p) => p.name).join('/');
   const showMatchCheck = matchCheckIds.size > 0 && (!workflowIds.length || workflowIds.some((id) => matchCheckIds.has(id)));
+  /** And for "กำหนดคืน". */
+  const returnDueIds = new Set(profiles.filter((p) => p.returnDueEnabled).map((p) => p.id));
+  const showReturnDue = returnDueIds.size > 0 && (!workflowIds.length || workflowIds.some((id) => returnDueIds.has(id)));
   /** Tick steps (e.g. แพลตฟอร์ม): from the profiles' current steps, plus what the listed sets were saved with. */
   const choiceSteps = profiles.filter((p) => !workflowIds.length || workflowIds.includes(p.id)).flatMap((p) => p.choices ?? []);
   const rowChoices = rows.flatMap((r) => r.choices ?? []);
@@ -604,6 +608,7 @@ export function History() {
                   />
                 </th>
                 <th>เริ่มรอบ</th>
+                {showReturnDue && <th>กำหนดคืน</th>}
                 <th>รหัสชุดรูป</th>
                 <th>{plateHeader}</th>
                 <th>ผู้ถ่าย</th>
@@ -634,6 +639,8 @@ export function History() {
                   onHide={me.can('sets.check') ? () => void hideSet(r, !r.hidden) : undefined}
                   parcelOnly={parcelOnlyIds.has(r.workflowId ?? 'default')}
                   choiceColumn={showChoices}
+                  returnDueColumn={showReturnDue}
+                  returnDueOn={returnDueIds.has(r.workflowId ?? 'default')}
                   matchCheckColumn={showMatchCheck}
                   matchCheckOn={matchCheckIds.has(r.workflowId ?? 'default')}
                   workStatusColumn={showWorkStatus}
@@ -649,7 +656,7 @@ export function History() {
               ))}
               {!loading && rows.length === 0 && (
                 <tr>
-                  <td colSpan={8 + Number(showChoices) + Number(showMatchCheck) + Number(showWorkStatus)} className="empty">ไม่มีชุดรูปที่ตรงกับตัวกรอง</td>
+                  <td colSpan={8 + Number(showChoices) + Number(showMatchCheck) + Number(showWorkStatus) + Number(showReturnDue)} className="empty">ไม่มีชุดรูปที่ตรงกับตัวกรอง</td>
                 </tr>
               )}
             </tbody>
@@ -823,6 +830,8 @@ function Row({
   matchCheckColumn,
   matchCheckOn,
   choiceColumn,
+  returnDueColumn,
+  returnDueOn,
 }: {
   r: SetRow;
   /** The table has the "สถานะงาน" column. */
@@ -834,6 +843,9 @@ function Row({
   /** The table has the tick-step column (e.g. แพลตฟอร์ม). */
   choiceColumn?: boolean;
   matchCheckOn?: boolean;
+  /** The table has the "กำหนดคืน" column / this set's profile has "ใช้กำหนดคืน" on. */
+  returnDueColumn?: boolean;
+  returnDueOn?: boolean;
   /** May change both สถานะงาน and การตรวจสอบ (permission sets.workStatus). */
   canEditWorkStatus?: boolean;
   onStatusSaved?: (patch: Partial<SetRow>) => void;
@@ -859,6 +871,15 @@ function Row({
         <input type="checkbox" checked={checked} onChange={onCheck} aria-label={`เลือก ${r.publicId}`} />
       </td>
       <td className="nowrap">{formatBangkok(r.startedAt)}</td>
+      {returnDueColumn && (
+        <td className="nowrap">
+          {returnDueOn ? (
+            <ReturnDueCell r={r} canEdit={!!canEditWorkStatus} onSaved={(p) => onStatusSaved?.(p)} />
+          ) : (
+            <span className="muted">—</span>
+          )}
+        </td>
+      )}
       <td className="mono nowrap">{r.publicId}</td>
       {parcelOnly ? (
         <td className="nowrap">
@@ -1899,6 +1920,68 @@ function MatchCheckCell({ r, canEdit, onSaved }: { r: SetRow; canEdit: boolean; 
       }}
     />
   );
+}
+
+/** Days left until the return date, or "ลงจุดรับคืน" with the "ลงจุดแล้ว" button once past it. */
+function ReturnDueCell({ r, canEdit, onSaved }: { r: SetRow; canEdit: boolean; onSaved: (patch: Partial<SetRow>) => void }) {
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+  const due = returnDue(r);
+  async function save(dropped: boolean) {
+    setSaving(true);
+    setErr('');
+    try {
+      const res = await api<{ returnDropAt: number | null; returnDropByName: string | null }>('PUT', `/api/admin/sets/${r.id}/return-drop`, { dropped });
+      onSaved({ returnDropAt: res.returnDropAt, returnDropByName: res.returnDropByName });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="return-due">
+      {due.state === 'stopped' && <span className="muted small">— หยุดนับ</span>}
+      {due.state === 'dropped' && (
+        <>
+          <span className="pill pill-info">✓ ลงจุดแล้ว</span>
+          <div className="work-status-meta muted">
+            โดย {r.returnDropByName ?? '—'} · {shortWhen(r.returnDropAt!)}
+          </div>
+          {canEdit && (
+            <button className="return-undo" disabled={saving} onClick={() => void save(false)} aria-label={`ยกเลิกลงจุดแล้ว ${r.publicId}`}>
+              ยกเลิก
+            </button>
+          )}
+        </>
+      )}
+      {due.state === 'left' && (
+        <>
+          <span className={`pill ${due.days <= RETURN_SOON_DAYS ? 'pill-warn' : 'pill-ok'}`}>{due.days ? `เหลือ ${due.days} วัน` : 'ครบวันนี้'}</span>
+          <div className="work-status-meta muted">ครบ {thaiDate(due.dueDate)}</div>
+        </>
+      )}
+      {due.state === 'over' && (
+        <>
+          <span className="pill return-over">⚠ ลงจุดรับคืน</span>
+          <div className="work-status-meta muted">เกินมา {due.days} วัน</div>
+          {canEdit && (
+            <button className="btn btn-sm btn-danger" disabled={saving} onClick={() => void save(true)} aria-label={`ลงจุดแล้ว ${r.publicId}`}>
+              ลงจุดแล้ว
+            </button>
+          )}
+        </>
+      )}
+      {err && <div className="small text-bad">{err}</div>}
+    </div>
+  );
+}
+
+/** "11 ม.ค. 2027" from YYYY-MM-DD. */
+function thaiDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const month = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'][m - 1];
+  return `${d} ${month} ${y}`;
 }
 
 /** A dropdown that saves right away (or a coloured label without the right), with who changed it. */

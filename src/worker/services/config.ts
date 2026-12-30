@@ -99,13 +99,13 @@ function rowToWorkflow(r: { id: number; steps: string; note: string | null; crea
 
 export async function listProfiles(env: Env) {
   const { results } = await env.DB.prepare(
-    `SELECT w.id, w.name, w.sort, w.work_status_enabled, w.match_check_enabled,
+    `SELECT w.id, w.name, w.sort, w.work_status_enabled, w.match_check_enabled, w.return_due_enabled,
        (SELECT COUNT(*) FROM users u WHERE COALESCE(u.workflow_id, 'default') = w.id AND u.disabled = 0) AS user_count,
        (SELECT MAX(v.id) FROM workflow_versions v WHERE v.workflow_id = w.id) AS current_version,
        (SELECT v.steps FROM workflow_versions v WHERE v.workflow_id = w.id ORDER BY v.id DESC LIMIT 1) AS steps
      FROM workflows w WHERE w.archived_at IS NULL ORDER BY w.sort, w.created_at`,
-  ).all<{ id: string; name: string; sort: number; work_status_enabled: number; match_check_enabled: number; user_count: number; current_version: number | null; steps: string | null }>();
-  return results.map(({ steps: stepsJson, work_status_enabled, match_check_enabled, ...p }) => {
+  ).all<{ id: string; name: string; sort: number; work_status_enabled: number; match_check_enabled: number; return_due_enabled: number; user_count: number; current_version: number | null; steps: string | null }>();
+  return results.map(({ steps: stepsJson, work_status_enabled, match_check_enabled, return_due_enabled, ...p }) => {
     const steps = safeSteps(stepsJson);
     return {
     ...p,
@@ -114,6 +114,7 @@ export async function listProfiles(env: Env) {
     choices: steps.flatMap((s) => (s.choice ? [{ label: stepLabel(s.labels, 'th', 'en'), options: s.choice.options }] : [])),
     workStatusEnabled: !!work_status_enabled,
     matchCheckEnabled: !!match_check_enabled,
+    returnDueEnabled: !!return_due_enabled,
     };
   });
 }

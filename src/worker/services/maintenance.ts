@@ -12,6 +12,7 @@ import { audit } from './audit';
 import { runTrashJob } from './drivetrash';
 import { notifyLocalOcr } from '../ocrhub';
 import { sendToCity } from './city';
+import { sendReturnDueSummary } from './returndue';
 
 export async function runJob(env: Env, drive: DriveClient, job: JobRow, baseUrl = ''): Promise<void | 'deferred' | 'local'> {
   if (job.kind === 'rename_folder') {
@@ -206,6 +207,8 @@ export async function scheduled(env: Env) {
   await cleanupExpired(env);
   // Quota / Drive / OCR-computer warnings (never lets a failure stop the cron).
   await checkAlerts(env).catch((e) => console.warn('alert check failed', (e as Error).message));
+  // Morning summary of sets past their return date.
+  await sendReturnDueSummary(env).catch((e) => console.warn('return due summary failed', (e as Error).message));
   // Last, so the numbers include what this run just did.
   await sendToCity(env, { backlog: true });
 }

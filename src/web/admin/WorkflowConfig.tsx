@@ -11,7 +11,7 @@ import { ScanSettings } from './ScanSettings';
 import { MAX_CHOICE_LENGTH, MAX_CHOICE_OPTIONS, type ChoiceConfig } from '../../shared/choices';
 import { DEFAULT_SCAN, sanitizeScan, type ScanRule } from '../../shared/scan';
 
-type Profile = { id: string; name: string; user_count: number; current_version: number | null; workStatusEnabled?: boolean; matchCheckEnabled?: boolean };
+type Profile = { id: string; name: string; user_count: number; current_version: number | null; workStatusEnabled?: boolean; matchCheckEnabled?: boolean; returnDueEnabled?: boolean };
 
 export function WorkflowConfig() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -96,8 +96,8 @@ export function WorkflowConfig() {
     }
   }
 
-  /** "ใช้การตรวจสอบ" / "ใช้สถานะงาน" switches: their columns in history for this profile's sets. Values are kept when off. */
-  async function setProfileSwitch(key: 'workStatusEnabled' | 'matchCheckEnabled', on: boolean) {
+  /** "ใช้การตรวจสอบ" / "ใช้สถานะงาน" / "ใช้กำหนดคืน" switches: their columns in history for this profile's sets. Values are kept when off. */
+  async function setProfileSwitch(key: 'workStatusEnabled' | 'matchCheckEnabled' | 'returnDueEnabled', on: boolean) {
     try {
       await api('PATCH', `/api/admin/workflows/${profileId}`, { [key]: on });
       setProfiles((ps) => ps.map((p) => (p.id === profileId ? { ...p, [key]: on } : p)));
@@ -199,6 +199,17 @@ export function WorkflowConfig() {
             หน้าประวัติชุดรูปจะมีคอลัมน์ “การตรวจสอบ” ให้เลือก: จับคู่ได้ · จับคู่ไม่ได้
             <br />
             ผู้ตรวจสอบขึ้นไปเปลี่ยนได้ · ปิดสวิตช์แล้วค่าที่เลือกไว้ยังเก็บอยู่ แค่ไม่แสดง
+          </div>
+        </div>
+        <div className="work-status-switch">
+          <label className="checkbox">
+            <input type="checkbox" checked={!!profile?.returnDueEnabled} disabled={switching} onChange={(e) => void setProfileSwitch('returnDueEnabled', e.target.checked)} />
+            <strong>ใช้กำหนดคืน</strong>
+          </label>
+          <div className="small muted">
+            หน้าประวัติชุดรูปจะมีคอลัมน์ “กำหนดคืน” นับ 20 วันจากวันเริ่มรอบ เกินแล้วขึ้น “ลงจุดรับคืน”
+            <br />
+            สรุปเข้า Telegram วันละครั้งตอนเช้า (ใช้แชตเดียวกับการแจ้งเตือนในหน้า Drive)
           </div>
         </div>
       </section>

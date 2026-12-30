@@ -355,6 +355,9 @@ export interface SetRow {
   matchCheck?: string | null;
   matchCheckAt?: number | null;
   matchCheckByName?: string | null;
+  /** "ลงจุดแล้ว" of the return countdown (src/shared/returndue.ts). */
+  returnDropAt?: number | null;
+  returnDropByName?: string | null;
   /** Ticked options of the set's tick steps (e.g. แพลตฟอร์ม). */
   choices?: SetChoice[];
 }
