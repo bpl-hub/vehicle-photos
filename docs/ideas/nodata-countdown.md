@@ -1,6 +1,6 @@
 # นับวันลงจุดรับคืน (NODATA)
 
-สถานะ: 🔨 **สร้างแล้ว** (2026-12-30, สาขา `claude/amazing-cray-kq9syx`) รอขึ้น main + Deploy · migration `0022_return_due` · ภาพจากแอปจำลอง `nodata-countdown/built-history.png`
+สถานะ: 🔨 **สร้างแล้ว** (2026-12-30, อยู่ใน main แล้ว) รอเจ้าของกด Deploy · migration `0022_return_due` · ภาพจากแอปจำลอง `nodata-countdown/built-history.png`
 - หลัง Deploy: ติ๊ก "ใช้กำหนดคืน" ให้ NODATA (หน้าขั้นตอนการถ่าย) · Telegram ส่งช่วง 08:00–12:00 น. ใช้ chat id ในหน้า Drive
 - ชุดที่กด "✓ ซ่อน" แต่ไม่เข้าเงื่อนไขหยุดนับ ยังอยู่ในข้อความ Telegram (ชุดที่ลบแล้วไม่นับ)
 
