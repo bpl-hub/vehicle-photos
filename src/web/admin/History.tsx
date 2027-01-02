@@ -72,6 +72,8 @@ export function History() {
   const [exporting, setExporting] = useState<{ format: ExportFormat; done: number; total: number; ctrl: AbortController } | null>(null);
   const [exportMenu, setExportMenu] = useState(false);
   const [exportInfo, setExportInfo] = useState<ExportStatus | null>(me.export);
+  const [sendingDue, setSendingDue] = useState(false);
+  const [dueNote, setDueNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [exportNote, setExportNote] = useState<{ ok: boolean; text: string } | null>(null);
   // Close the export menu on any click outside it.
   useEffect(() => {
@@ -220,6 +222,20 @@ export function History() {
   /** And for "กำหนดคืน". */
   const returnDueIds = new Set(profiles.filter((p) => p.returnDueEnabled).map((p) => p.id));
   const showReturnDue = returnDueIds.size > 0 && (!workflowIds.length || workflowIds.some((id) => returnDueIds.has(id)));
+  const returnDueNames = profiles.filter((p) => p.returnDueEnabled).map((p) => p.name).join('/');
+  const sendReturnDue = async () => {
+    if (!confirm(`ส่งรายการ ${returnDueNames} ที่เกินกำหนดเข้า Telegram ตอนนี้?`)) return;
+    setSendingDue(true);
+    setDueNote(null);
+    try {
+      const { total: n } = await api<{ total: number }>('POST', '/api/admin/return-due/send');
+      setDueNote({ ok: true, text: n ? `ส่งเข้า Telegram แล้ว ${n.toLocaleString()} ชิ้น` : 'ไม่มีชิ้นที่เกินกำหนด จึงไม่ได้ส่ง' });
+    } catch (e) {
+      setDueNote({ ok: false, text: (e as Error).message });
+    } finally {
+      setSendingDue(false);
+    }
+  };
   /** Tick steps (e.g. แพลตฟอร์ม): from the profiles' current steps, plus what the listed sets were saved with. */
   const choiceSteps = profiles.filter((p) => !workflowIds.length || workflowIds.includes(p.id)).flatMap((p) => p.choices ?? []);
   const rowChoices = rows.flatMap((r) => r.choices ?? []);
@@ -477,6 +493,11 @@ export function History() {
             {loading ? <span className="spinner" /> : total === 0 ? 'ไม่พบรายการ' : `แสดง ${offset + 1}–${offset + rows.length} จาก ${total.toLocaleString()} ชุด`}
           </span>
           {!loading && newSince > 0 && <span className="pill pill-ok small" role="status">+{newSince.toLocaleString()} ชุดใหม่</span>}
+          {showReturnDue && me.can('sets.workStatus') && (
+            <button className="btn btn-sm" disabled={sendingDue} title="ส่งทุกชิ้นที่เกินกำหนดคืนและยังไม่ลงจุด (ไม่ขึ้นกับตัวกรอง)" onClick={() => void sendReturnDue()}>
+              📨 {sendingDue ? 'กำลังส่ง…' : 'ส่งที่เกินกำหนดเข้า Telegram'}
+            </button>
+          )}
           <span style={{ flex: 1 }} />
           {me.can('sets.export') && exportInfo && exportInfo.formats.length > 0 && (
             <>
@@ -579,6 +600,7 @@ export function History() {
             ค้นเลขพัสดุ {data.parcelExact} จากทุกวัน (ไม่ใช้ช่วงวันที่) · {data.total ? `เจอ ${data.total} ชุด` : 'ไม่เจอชุดที่มีเลขนี้'}
           </p>
         )}
+        {dueNote && <p className={`banner ${dueNote.ok ? 'banner-ok' : 'banner-bad'}`} role="status">{dueNote.text}</p>}
         {exportNote && <p className={`banner ${exportNote.ok ? 'banner-ok' : 'banner-warn'}`} role="status">{exportNote.text}</p>}
         {error && <p className="banner banner-bad">{error}</p>}
         {hiddenNote && (
