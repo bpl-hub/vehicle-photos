@@ -54,6 +54,7 @@ import { isWorkStatus } from '../../shared/workstatus';
 import { MAX_CHOICE_LENGTH, editableValue, isPhotoStep, parseChoices, renameOther } from '../../shared/choices';
 import { isMatchCheck } from '../../shared/matchcheck';
 import { returnDue } from '../../shared/returndue';
+import { sendReturnDueNow } from '../services/returndue';
 import { enqueue } from '../services/jobs';
 import { getDrive, isDemo, effectiveRoot } from '../drive';
 import { demoGet } from '../drive/demo';
@@ -455,6 +456,13 @@ admin.put('/sets/:id/return-drop', requirePermission('sets.workStatus'), async (
     .run();
   await audit(c.env, user, 'set.return_drop', { type: 'set', id }, { dropped }, clientIp(c), now);
   return c.json({ ok: true, returnDropAt: dropped ? now : null, returnDropByName: dropped ? user.displayName : null });
+});
+
+/** Send the overdue list to Telegram now (the automatic one goes out once a morning). */
+admin.post('/return-due/send', requirePermission('sets.workStatus'), async (c) => {
+  const total = await sendReturnDueNow(c.env);
+  if (total) await audit(c.env, c.get('user'), 'return_due.send', { type: 'alert' }, { total }, clientIp(c));
+  return c.json({ total });
 });
 
 admin.put('/sets/:id/plate', requirePermission('sets.editPlate'), async (c) => {

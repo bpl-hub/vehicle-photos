@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loggedIn, testEnv } from './helpers';
 import { getSettings, saveSettings } from '../../src/worker/services/config';
-import { sendReturnDueSummary } from '../../src/worker/services/returndue';
+import { sendReturnDueNow, sendReturnDueSummary } from '../../src/worker/services/returndue';
 import { returnDue } from '../../src/shared/returndue';
 import { bangkokToUtc } from '../../src/shared/time';
 
@@ -59,6 +59,7 @@ describe('กำหนดคืน: button and Telegram summary', () => {
     await insert('ok', at('2026-12-01'), { match_check: 'matched' });
     await insert('done', at('2026-12-01'), { return_drop_at: now });
     await insert('gone', at('2026-12-01'), { removed_at: now });
+    expect((await reviewer.json('POST', '/api/admin/return-due/send')).status).toBe(400); // no chat set up
     const s = await getSettings(testEnv);
     await saveSettings(testEnv, { ...s, alertTelegramChatId: '-100123' }, 'test', now);
     const sent: string[] = [];
@@ -69,5 +70,11 @@ describe('กำหนดคืน: button and Telegram summary', () => {
     expect(await run(now)).toBe(true); // tried again after a failed send
     expect(await run(now + 15 * 60_000)).toBe(false); // once a day
     expect(sent).toEqual(['⚠️ NODATA ครบกำหนด ให้ลงจุดรับคืน 2 ชิ้น\nTHover4 · เกิน 5 วัน\nTHover1 · เกิน 1 วัน\n— Vehicle Photos']);
+    // Button: same message again at any hour, and the daily mark is untouched.
+    const evening = at('2026-12-30', '20:00:00');
+    expect(await sendReturnDueNow(testEnv, { now: evening, send: async (_e, _c, text) => void sent.push(text) })).toBe(2);
+    expect(sent[1]).toBe(sent[0]);
+    expect(await run(at('2026-12-31', '08:00:00'))).toBe(true);
+    await expect(sendReturnDueNow(testEnv, { now, send: async () => { throw new Error('Telegram 500'); } })).rejects.toThrow('ส่งเข้า Telegram ไม่สำเร็จ');
   });
 });
